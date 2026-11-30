@@ -82,11 +82,11 @@ func newApp() *cli.Command {
 				Commands: []*cli.Command{
 					{
 						Name:     "deploy",
-						Usage:    "build the current project and run it (a rollout if the bog is already deployed)",
+						Usage:    "build the current project from its Dockerfile and run it (a rollout if the bog is already deployed)",
 						Metadata: changes("flop bog deploy --json"),
 						Flags: append(buildFlags(),
 							&cli.StringFlag{Name: "name", Usage: "bog name (defaults to the package name)"},
-							&cli.StringFlag{Name: "box", Usage: "instance id to place a NEW deployment on (default: spade launches a box)"},
+							&cli.StringFlag{Name: "box", Usage: "instance id to place a NEW deployment on (default: Flower launches a box)"},
 							&cli.BoolFlag{Name: "build-only", Usage: "stop after the image is built and pushed"},
 							&cli.BoolFlag{Name: "no-wait", Usage: "return once the deployment is updated, without waiting for the box (then: flop bog wait)"},
 							&cli.DurationFlag{Name: "timeout", Value: 10 * time.Minute, Usage: "how long to wait for the box to run the new image (a new box takes a few minutes)"},
@@ -99,7 +99,6 @@ func newApp() *cli.Command {
 							return DeployBog(ctx, o, deployOptions{
 								Access:    cmd.String("access"),
 								Package:   cmd.String("package"),
-								Fresh:     cmd.Bool("fresh"),
 								Name:      cmd.String("name"),
 								Box:       cmd.String("box"),
 								BuildOnly: cmd.Bool("build-only"),
@@ -114,10 +113,10 @@ func newApp() *cli.Command {
 						Usage:    "build and push an image without deploying it (same as deploy --build-only)",
 						Metadata: changes("flop bog build --json"),
 						Flags: append(buildFlags(),
-							&cli.StringFlag{Name: "arch", Usage: "arm64 (EC2, the default) or amd64 (the sandbox tier on Fly)"},
+							&cli.StringFlag{Name: "arch", Usage: "arm64 for a box of its own (the default), or amd64 for the sandbox"},
 						),
 						Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
-							return DeployBog(ctx, o, deployOptions{Package: cmd.String("package"), Fresh: cmd.Bool("fresh"), BuildOnly: true, Arch: cmd.String("arch")})
+							return DeployBog(ctx, o, deployOptions{Package: cmd.String("package"), BuildOnly: true, Arch: cmd.String("arch")})
 						}),
 					},
 					{
@@ -176,7 +175,7 @@ func newApp() *cli.Command {
 					},
 					{
 						Name:      "rebox",
-						Usage:     "move a bog to a fresh box spade launches, e.g. for a new image (the bog is down while it moves)",
+						Usage:     "move a bog to a fresh box Flower launches, e.g. for a new image (the bog is down while it moves)",
 						ArgsUsage: "<bog>",
 						Metadata:  changes("flop bog rebox search-server"),
 						Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
@@ -191,7 +190,7 @@ func newApp() *cli.Command {
 						Flags: []cli.Flag{
 							&cli.IntFlag{Name: "memory", Usage: "memory in GB (`flop sizes` lists what each CPU offers; default: as it is)"},
 							&cli.StringFlag{Name: "cpu", Usage: "standard, more (twice the vCPUs), or shared (the sandbox: it moves there with its data); default: as it is"},
-							&cli.BoolFlag{Name: "no-wait", Usage: "return once spade has the request, without waiting for the move"},
+							&cli.BoolFlag{Name: "no-wait", Usage: "return once Flower has the request, without waiting for the move"},
 							&cli.DurationFlag{Name: "timeout", Value: 15 * time.Minute, Usage: "how long to wait for the move"},
 						},
 						Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
@@ -205,7 +204,7 @@ func newApp() *cli.Command {
 						Metadata:  changes("flop bog grow search-server --data 30"),
 						Flags: []cli.Flag{
 							&cli.IntFlag{Name: "data", Usage: "the new size in GB (larger than now; at most 1000, or 10 in the sandbox)", Required: true},
-							&cli.BoolFlag{Name: "no-wait", Usage: "return once spade has the request, without waiting for the filesystem"},
+							&cli.BoolFlag{Name: "no-wait", Usage: "return once Flower has the request, without waiting for the filesystem"},
 							&cli.DurationFlag{Name: "timeout", Value: 10 * time.Minute, Usage: "how long to wait for the filesystem to grow"},
 						},
 						Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
@@ -460,7 +459,7 @@ func newApp() *cli.Command {
 					},
 					{
 						Name:     "whoami",
-						Usage:    "show who flop acts as, in which organization, at which spade",
+						Usage:    "show who flop acts as, in which organization, at which API",
 						Metadata: reads("flop auth whoami --json"),
 						Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
 							return of(Whoami(ctx))
@@ -470,7 +469,7 @@ func newApp() *cli.Command {
 			},
 			{
 				Name:     "version",
-				Usage:    "show flop's version and the spade it talks to",
+				Usage:    "show flop's version and the API it talks to",
 				Metadata: reads("flop version --json"),
 				Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
 					return Version(), nil
@@ -526,11 +525,7 @@ func buildFlags() []cli.Flag {
 		&cli.StringFlag{
 			Name:    "package",
 			Aliases: []string{"p"},
-			Usage:   "package name (defaults to the [package] name in Cargo.toml)",
-		},
-		&cli.BoolFlag{
-			Name:  "fresh",
-			Usage: "discard cached build state before building",
+			Usage:   "what the build is called, and the bog unless --name says (defaults to the [package] name in Cargo.toml; a project without one needs it)",
 		},
 	}
 }

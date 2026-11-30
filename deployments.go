@@ -115,7 +115,7 @@ func (c deploymentChange) human(w io.Writer) {
 	case "undeploy":
 		fmt.Fprintf(w, "Undeploying %s (%s) from %s: its box drains and stops it; its data is kept\n", d.Bog, shortID(d.ID), orDash(d.PeaterID))
 	case "rebox":
-		fmt.Fprintf(w, "Moving %s (%s) off %s: spade launches a new box in the same zone, then the bog drains, its data moves, and the old box is terminated.\n"+
+		fmt.Fprintf(w, "Moving %s (%s) off %s: Flower launches a new box in the same zone, then the bog drains, its data moves, and the old box is terminated.\n"+
 			"The bog is down from the drain until it runs on the new box; follow with `flop bog wait %s`\n", d.Bog, shortID(d.ID), orDash(d.PeaterID), d.Bog)
 	}
 }
@@ -193,7 +193,7 @@ func (d destroyed) human(w io.Writer) {
 		fmt.Fprintf(w, "Deleted the data of bog %s (volume %s)\n", d.Bog, orDash(d.VolumeID))
 		return
 	}
-	fmt.Fprintf(w, "Spade deletes the data of bog %s (volume %s) once it has detached; check with `flop bog volumes`\n", d.Bog, orDash(d.VolumeID))
+	fmt.Fprintf(w, "Flower deletes the data of bog %s (volume %s) once it has detached; check with `flop bog volumes`\n", d.Bog, orDash(d.VolumeID))
 }
 
 // destroyBogData permanently deletes a bog's kept data. The bog name must

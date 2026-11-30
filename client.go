@@ -234,7 +234,6 @@ type StartBuildRequest struct {
 	Package string
 	GitSHA  string
 	Dirty   bool
-	Fresh   bool
 	Tarball []byte
 	Arch    string // api.ArchARM64 ("" means it) or api.ArchAMD64
 }
@@ -259,7 +258,6 @@ func (c *Client) StartBuild(ctx context.Context, req StartBuildRequest) (*BuildS
 		httpReq.Header.Set(api.HeaderGitSHA, req.GitSHA)
 	}
 	httpReq.Header.Set(api.HeaderDirty, strconv.FormatBool(req.Dirty))
-	httpReq.Header.Set(api.HeaderFresh, strconv.FormatBool(req.Fresh))
 	if req.Arch != "" {
 		httpReq.Header.Set(api.HeaderArch, req.Arch)
 	}

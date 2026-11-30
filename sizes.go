@@ -293,8 +293,8 @@ func grow(ctx context.Context, o *ui, client *Client, b api.Bog, sizeGB int, noW
 			switch {
 			case now.Data.Pending == "" && now.Data.SizeGB < sizeGB:
 				// spade asked and EC2 refused (the request is dropped)
-				return grown{}, fail("bog_failed", fmt.Sprintf("spade could not grow the data of %s (it is %d GB)", b.Name, now.Data.SizeGB),
-					"try again later; if it keeps failing, Flower Computer can see why in spade's logs")
+				return grown{}, fail("bog_failed", fmt.Sprintf("Flower could not grow the data of %s (it is %d GB)", b.Name, now.Data.SizeGB),
+					"try again later; if it keeps failing, Flower Computer can see why in its logs")
 			case now.Data.SizeGB >= sizeGB && (!deployed || fs > before):
 				out.Waited, out.Deployed = true, deployed
 				return out, nil

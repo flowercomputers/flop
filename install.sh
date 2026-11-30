@@ -4,7 +4,7 @@
 #
 #   curl -fsSL https://flowercomputer.com/install.sh | sh
 #
-# FLOP_VERSION=0.1.0 installs that version (default: the latest);
+# FLOP_VERSION=1.0.0 installs that version (default: the latest);
 # FLOP_INSTALL_DIR where it goes (default: ~/.local/bin). Releases are at
 # https://dl.flowercomputer.com/flop/v<version>/ (each release publishes them,
 # and this script). Running it again updates flop.

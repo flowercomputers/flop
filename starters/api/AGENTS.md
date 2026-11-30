@@ -61,7 +61,7 @@ To change a row's shape, add a new source with a new row type beside the old one
 - `GET /healthz` answering 200 means healthy. A deploy waits for it.
 - `SIGTERM` means stop: `main.rs` finishes its requests, then checkpoints.
 - What runs is the image the `Dockerfile` builds: this package's binary on Debian 13, and nothing else of this repository. A file the bog reads as it runs is embedded (`include_str!`, `include_bytes!`), or copied into the last stage (`COPY`). A system library is an `apt-get install` line: its headers in the first stage, the library itself in the last. A build whose image is too large fails, and says the limit.
-- Outside `BOG_DATA_DIR` the bog may write (`/tmp`, say), and loses it at every restart.
+- Outside `BOG_DATA_DIR` the bog may write (`/tmp`, say), and loses it at every restart. On a box of its own that is 1 GB at most.
 - A bog is private unless it is made public. A private bog's callers need a key (`flop bog keys create bog-starter`): the router refuses a request without one, and takes the key off before the bog sees the request. A public bog takes any request, from anyone, and decides for itself what each caller may do. `--access public` on a bog's first deploy makes it public, and `flop bog access bog-starter public` (or `private`) changes it after. `flop docs` says what a bog is told about its caller.
 - With no size named it runs in the sandbox: it sleeps when idle and wakes on its next request.
 

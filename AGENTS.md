@@ -31,7 +31,7 @@ Add `--json` to any command (or set `FLOP_OUTPUT=json`):
 - People see the same result rendered as text; the two never disagree.
 - When a newer flop is out, stderr ends with one JSON line `{"event":"update","version":"0.1.0","latest":"1.0.0","breaking":true}`. `breaking` (a new major version) means this flop may no longer work: tell your person, who can run `flop update`. `FLOP_NO_UPDATE_CHECK=1` turns it off.
 
-Result shapes follow spade's API (a deployment, a bog, a key, ...). `flop bog deploy --json` returns:
+Result shapes follow Flower's API (a deployment, a bog, a key, ...). `flop bog deploy --json` returns:
 
 ```json
 {"bog":"search-server","created":false,"build":{"id":"...","package":"search-server","version":"58294f5","image":"...:58294f5-1793200805"},
@@ -52,13 +52,13 @@ Branch on `code` (or the exit status); `hint` is the next step, often a command 
 |---|---|---|
 | 0 | | it worked |
 | 1 | `failed` | anything else |
-| 2 | `usage`, `invalid` | wrong arguments or flags, or spade refused the input |
+| 2 | `usage`, `invalid` | wrong arguments or flags, or Flower refused the input |
 | 3 | `not_logged_in`, `unauthorized`, `forbidden` | no token, a refused or expired token, a missing scope (the hint names it), or an account Flower Computer suspended (the message says so) |
 | 4 | `not_found` | no such bog, deployment, key or build |
 | 5 | `conflict` | e.g. still deployed, already moving, past one of the organization's limits |
 | 6 | `timeout` | a wait gave up; the bog may still get there |
 | 7 | `bog_failed`, `build_failed` | the build failed (its output is on stderr), or the bog could not start or never passed `/healthz` |
-| 8 | `unavailable` | spade could not be reached, or failed; try again. Also spade holding a caller back (too many requests from one address, or too many builds or keys made in an hour): the message says how long to wait |
+| 8 | `unavailable` | Flower's API could not be reached, or failed; try again. Also Flower holding a caller back (too many requests from one address, or too many builds or keys made in an hour): the message says how long to wait |
 | 9 | `payment_required` | the organization cannot pay, or the size asked for needs a card on file; add credits or a card in the panel |
 
 ## Never waiting for a keyboard
@@ -135,8 +135,11 @@ The `Dockerfile` at the root of the git repository, on Flower Computer: nothing 
 
 - `flop init` writes one with its starter, and `flop dockerfile` writes the same one into a Rust project that has none: it builds the cargo package with `cargo build --release` on `bog-build` (Rust, a C and C++ compiler, make, pkg-config, OpenSSL's headers) and runs its binary on `bog-run` (Debian 13 with certificates, time zones and OpenSSL's libraries).
 - It is the project's to change: a system package is an `apt-get install` line, a file the bog reads is a `COPY` into the last stage. Any Dockerfile will do if its image is for Linux, names its command (`CMD` or `ENTRYPOINT`), listens on `PORT`, answers `GET /healthz` and keeps its data in `BOG_DATA_DIR`.
-- A build fails (exit 7, `build_failed`) if the image names no command or is larger than a bog's may be: the build's last lines say which, and the limit.
-- Do not count on being root: on a box of its own the bog runs as another user, whatever the image says. It can write to `BOG_DATA_DIR`, which is kept, and elsewhere until its next restart.
+- The build is named after the `[package]` in the root's `Cargo.toml`, and so is the bog unless `--name` says. A project with no `Cargo.toml` there passes `--package <name>` (exit 2 without it).
+- It is built for where the bog runs: arm64 on a box of its own, amd64 in the sandbox. A move between the two builds it again, so it has to build for both: leave `--platform` out of its `FROM` lines.
+- Every build starts on a new machine, with no cache.
+- A build fails (exit 7, `build_failed`) if the image is for the other architecture, names no command, or is larger than a bog's may be (200 MB, unpacked): the build's last lines say which.
+- Do not count on being root: on a box of its own the bog runs as another user, whatever the image says. It can write to `BOG_DATA_DIR`, which is kept, and elsewhere until its next restart: on a box of its own up to 1 GB there, and past it a write fails with `no space left on device`.
 
 ## Where a bog runs
 

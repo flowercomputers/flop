@@ -91,7 +91,7 @@ func classify(err error) *cliError {
 			e.Hint = "wait as long as it says, then try again"
 		case s >= 500:
 			e.Code = "unavailable"
-			e.Hint = "spade did not manage it; try again in a minute"
+			e.Hint = "Flower did not manage it; try again in a minute"
 		default:
 			e.Code = "failed"
 		}
@@ -107,7 +107,7 @@ func classify(err error) *cliError {
 	var urlErr *url.Error
 	var netErr net.Error
 	if errors.As(err, &urlErr) || errors.As(err, &netErr) {
-		return fail("unavailable", msg, "spade could not be reached; check your connection, or FLOP_API_BASE_URL")
+		return fail("unavailable", msg, "Flower's API could not be reached; check your connection, or FLOP_API_BASE_URL")
 	}
 	return fail("failed", msg, "")
 }

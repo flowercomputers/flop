@@ -1,6 +1,6 @@
 //! The page in front of the API: the files in web/, compiled into the binary.
-//! A bog runs as its binary alone, with no files beside it, so there is no
-//! directory to serve from. A new file in web/ needs a line in FILES.
+//! The Dockerfile copies the binary alone into the bog's image, so there is
+//! no directory to serve from. A new file in web/ needs a line in FILES.
 
 use axum::Router;
 use axum::http::header::CONTENT_TYPE;

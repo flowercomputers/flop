@@ -16,7 +16,6 @@ import (
 
 type deployOptions struct {
 	Package   string
-	Fresh     bool
 	Name      string // bog name; defaults to the package name
 	Box       string // instance to place a NEW deployment on (manual); empty: spade launches one
 	BuildOnly bool
@@ -104,7 +103,7 @@ func DeployBog(ctx context.Context, o *ui, opts deployOptions) (result, error) {
 			return nil, err
 		}
 	}
-	b, err := buildImage(ctx, o, client, opts.Package, opts.Fresh, arch)
+	b, err := buildImage(ctx, o, client, opts.Package, arch)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +260,7 @@ func deployImage(ctx context.Context, client *Client, name, box, image string, s
 	created, err := client.CreateDeployment(ctx, req)
 	var apiErr *APIError
 	if box == "" && errors.As(err, &apiErr) && strings.Contains(apiErr.Body, "BOXES_ENABLED") {
-		return api.Deployment{}, false, usage("this spade does not launch boxes", fmt.Sprintf("pass --box <instance-id> to place %s", name))
+		return api.Deployment{}, false, usage("this API does not launch boxes", fmt.Sprintf("pass --box <instance-id> to place %s", name))
 	}
 	if err != nil {
 		return api.Deployment{}, false, sizeRefusal("create deployment", err)
@@ -323,7 +322,7 @@ func waitForDeployment(ctx context.Context, client *Client, id string, gen int64
 			}
 			if unreachableSince.IsZero() {
 				unreachableSince = time.Now()
-				fmt.Fprintln(out, "  spade is not answering (restarting?); still following")
+				fmt.Fprintln(out, "  Flower's API is not answering (restarting?); still following")
 				last = ""
 			}
 			select {
@@ -349,12 +348,12 @@ func waitForDeployment(ctx context.Context, client *Client, id string, gen int64
 		// a placement problem needs a person (wrong zone, box not running);
 		// waiting it out would only delay the bad news
 		if d.ControlError != "" {
-			return *d, fail("bog_failed", "spade cannot place this deployment: "+d.ControlError, "")
+			return *d, fail("bog_failed", "Flower cannot place this deployment: "+d.ControlError, "")
 		}
 		// a ready bog's box error is a move that failed earlier: it runs where
 		// it was, and the error stays until the next move
 		if d.BoxError != "" && d.BoxState != api.BoxReady {
-			return *d, fail("bog_failed", "spade cannot get this deployment a box: "+d.BoxError, "")
+			return *d, fail("bog_failed", "Flower cannot get this deployment a box: "+d.BoxError, "")
 		}
 		// while it moves, its old box still reports it: done only once the
 		// new box does (the move clears the old box's observation)

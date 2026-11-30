@@ -8,7 +8,7 @@ flop is the command line for [Flower Panel](https://panel.flowercomputer.com): y
 curl -fsSL https://flowercomputer.com/install.sh | sh
 ```
 
-macOS or Linux, arm64 or amd64. It installs the latest release at `~/.local/bin/flop` (`FLOP_INSTALL_DIR` for another place, `FLOP_VERSION=0.3.0` for another version), and running it again updates flop.
+macOS or Linux, arm64 or amd64. It installs the latest release at `~/.local/bin/flop` (`FLOP_INSTALL_DIR` for another place, `FLOP_VERSION=1.0.0` for another version), and running it again updates flop.
 
 A release's files are at `https://dl.flowercomputer.com/flop/v<version>/flop_<version>_<os>_<arch>.tar.gz`, with `checksums.txt` beside them; `https://dl.flowercomputer.com/flop/latest` is the newest version.
 

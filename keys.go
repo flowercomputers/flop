@@ -227,7 +227,7 @@ func curlBog(ctx context.Context, client *Client, web *http.Client, bog, path, m
 	if errors.As(err, &apiErr) && apiErr.Status == http.StatusTooManyRequests {
 		// every curl makes a key, and spade limits how many one caller makes
 		return curled{}, &cliError{Code: "unavailable", Status: apiErr.Status, Message: "make a temporary key: " + apiErr.Error(),
-			Hint: fmt.Sprintf("each curl makes a key, and spade limits how many are made in an hour: wait, or make one key (`flop bog keys create %s`) and call the bog with it", bog)}
+			Hint: fmt.Sprintf("each curl makes a key, and Flower limits how many are made in an hour: wait, or make one key (`flop bog keys create %s`) and call the bog with it", bog)}
 	}
 	if err != nil {
 		return curled{}, fmt.Errorf("make a temporary key: %w", err)

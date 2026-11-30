@@ -25,7 +25,7 @@ func (b built) human(w io.Writer) {
 
 // buildImage packages the current git repo, builds it remotely, and returns
 // what it built. The build's output goes to stderr, as it comes.
-func buildImage(ctx context.Context, o *ui, client *Client, packageFlag string, fresh bool, arch string) (built, error) {
+func buildImage(ctx context.Context, o *ui, client *Client, packageFlag string, arch string) (built, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return built{}, err
@@ -64,7 +64,6 @@ func buildImage(ctx context.Context, o *ui, client *Client, packageFlag string, 
 		Package: pkg,
 		GitSHA:  sha,
 		Dirty:   dirty,
-		Fresh:   fresh,
 		Tarball: tarball,
 		Arch:    arch,
 	})
