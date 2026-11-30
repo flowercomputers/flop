@@ -19,8 +19,8 @@ import (
 // starterFiles are what `flop init` writes, a kind: the tests fail when the
 // embed lines and a starter's directory part ways (a file added to one only)
 var starterFiles = map[string][]string{
-	kindAPI: {".gitignore", "AGENTS.md", "Cargo.lock", "Cargo.toml", "README.md", "src/api.rs", "src/main.rs", "src/schema.rs"},
-	kindWeb: {".gitignore", "AGENTS.md", "Cargo.lock", "Cargo.toml", "README.md", "src/api.rs", "src/main.rs", "src/schema.rs", "src/web.rs", "web/app.js", "web/index.html", "web/style.css"},
+	kindAPI: {".dockerignore", ".gitignore", "AGENTS.md", "Cargo.lock", "Cargo.toml", "Dockerfile", "README.md", "src/api.rs", "src/main.rs", "src/schema.rs"},
+	kindWeb: {".dockerignore", ".gitignore", "AGENTS.md", "Cargo.lock", "Cargo.toml", "Dockerfile", "README.md", "src/api.rs", "src/main.rs", "src/schema.rs", "src/web.rs", "web/app.js", "web/index.html", "web/style.css"},
 }
 
 // initAt runs init in a new empty directory, as someone who cannot be asked
@@ -74,10 +74,24 @@ func TestInitWritesAStarterUnderItsName(t *testing.T) {
 			if !strings.Contains(string(lock), "name = \"adder\"\nversion = \"0.1.0\"") {
 				t.Fatal("Cargo.lock does not name the package")
 			}
+			// its Dockerfile, which a deploy builds, copies the binary cargo
+			// makes under that name
+			docker, _ := os.ReadFile(filepath.Join(made.Dir, "Dockerfile"))
+			if !strings.Contains(string(docker), "COPY --from=build /src/target/release/adder /app/server\n") {
+				t.Fatalf("the Dockerfile does not run the package's binary:\n%s", docker)
+			}
+			t.Chdir(made.Dir)
+			if err := requireDockerfile(); err != nil {
+				t.Fatalf("a deploy would refuse it: %v", err)
+			}
 			// its guide deploys it as next does
 			guide, _ := os.ReadFile(filepath.Join(made.Dir, "AGENTS.md"))
 			if !strings.Contains(string(guide), "\n"+c.deploy+"  ") {
 				t.Fatalf("the guide does not deploy with %q", c.deploy)
+			}
+			// and points to the documentation, as `flop docs` does
+			if !strings.Contains(string(guide), docsIndex) {
+				t.Fatalf("the guide does not link %s", docsIndex)
 			}
 			// it is a repository of its own, which is what flop deploys: its
 			// files are what a deploy would upload, and what cargo builds
@@ -333,7 +347,7 @@ func TestTheStartersShareWhatTheyShare(t *testing.T) {
 		}
 		return string(b)
 	}
-	for _, file := range []string{".gitignore", "Cargo.lock", "Cargo.toml", "README.md", "src/api.rs", "src/schema.rs"} {
+	for _, file := range []string{".dockerignore", ".gitignore", "Cargo.lock", "Cargo.toml", "Dockerfile", "README.md", "src/api.rs", "src/schema.rs"} {
 		if read(kindAPI, file) != read(kindWeb, file) {
 			t.Errorf("%s differs between the starters", file)
 		}

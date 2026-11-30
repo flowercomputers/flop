@@ -22,14 +22,14 @@ import (
 // is; init writes one out under the new bog's name. Their files are named
 // one by one, so nothing built beside them (target, data) is ever embedded.
 //
-//go:embed starters/api/Cargo.toml starters/api/Cargo.lock starters/api/.gitignore starters/api/AGENTS.md starters/api/README.md starters/api/src
-//go:embed starters/web/Cargo.toml starters/web/Cargo.lock starters/web/.gitignore starters/web/AGENTS.md starters/web/README.md starters/web/src starters/web/web
+//go:embed starters/api/Cargo.toml starters/api/Cargo.lock starters/api/.gitignore starters/api/.dockerignore starters/api/Dockerfile starters/api/AGENTS.md starters/api/README.md starters/api/src
+//go:embed starters/web/Cargo.toml starters/web/Cargo.lock starters/web/.gitignore starters/web/.dockerignore starters/web/Dockerfile starters/web/AGENTS.md starters/web/README.md starters/web/src starters/web/web
 var starters embed.FS
 
 const starterName = "bog-starter"
 
 // starterNamed are the starters' files that say the name
-var starterNamed = map[string]bool{"Cargo.toml": true, "Cargo.lock": true, "AGENTS.md": true, "README.md": true, "index.html": true}
+var starterNamed = map[string]bool{"Cargo.toml": true, "Cargo.lock": true, "Dockerfile": true, "AGENTS.md": true, "README.md": true, "index.html": true}
 
 // A project's kind is which starter it begins as
 const (

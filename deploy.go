@@ -85,6 +85,9 @@ func (d deployed) human(w io.Writer) {
 // The image ref goes straight from the build to the deployment, so nobody
 // copies (or mistypes) it.
 func DeployBog(ctx context.Context, o *ui, opts deployOptions) (result, error) {
+	if err := requireDockerfile(); err != nil {
+		return nil, err
+	}
 	client, err := loggedInClient()
 	if err != nil {
 		return nil, err

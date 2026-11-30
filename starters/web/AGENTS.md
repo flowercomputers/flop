@@ -17,7 +17,7 @@ flop bog curl bog-starter /sum
 flop docs                         # the rest of flop: keys, logs, sizes, failures
 ```
 
-A deploy uploads this git repository as it is on disk (tracked files, and untracked ones git does not ignore). It needs no commit, and no Rust on this machine.
+A deploy uploads this git repository as it is on disk (tracked files, and untracked ones git does not ignore), and builds its `Dockerfile` there. It needs no commit, and no Rust or Docker on this machine.
 
 `--access public` makes a new bog public, which a page needs: see "This bog is public".
 
@@ -29,6 +29,7 @@ A deploy uploads this git repository as it is on disk (tracked files, and untrac
 | `src/api.rs` | wire types, handlers, routes | anything about the API |
 | `web/`, `src/web.rs` | the page's files, and the list that serves them | anything about the page |
 | `src/main.rs` | the address and data directory, the `bog` helper, errors, `/healthz`, stopping | rarely |
+| `Dockerfile` | how the bog is built, and the image it runs in | a system package, a file beside the binary |
 
 ## How it is built
 
@@ -79,7 +80,8 @@ To change a row's shape, add a new source with a new row type beside the old one
 - `PORT`: listen on it, on every address. `BOG_DATA_DIR`: keep the data there; it outlives deploys and restarts. `main.rs` reads both.
 - `GET /healthz` answering 200 means healthy. A deploy waits for it.
 - `SIGTERM` means stop: `main.rs` finishes its requests, then checkpoints.
-- What runs is this package's binary and nothing beside it: no other files. Embed what it needs, as `src/web.rs` does the page.
+- What runs is the image the `Dockerfile` builds: this package's binary on Debian 13, and nothing else of this repository. A file the bog reads as it runs is embedded, as `src/web.rs` does the page, or copied into the last stage (`COPY`). A system library is an `apt-get install` line: its headers in the first stage, the library itself in the last. A build whose image is too large fails, and says the limit.
+- Outside `BOG_DATA_DIR` the bog may write (`/tmp`, say), and loses it at every restart.
 - With no size named it runs in the sandbox: it sleeps when idle and wakes on its next request.
 
 ## Not here yet
@@ -88,6 +90,7 @@ To change a row's shape, add a new source with a new row type beside the old one
 
 ## More
 
+- The Flower documentation, for agents: https://docs.flowercomputer.com/llms.txt indexes every page as Markdown, and `flop docs` lists the rest.
 - bog's own documentation: `cargo doc -p bog --open`. Its source is under `~/.cargo/git/checkouts/` once this has built.
 - A newer bog: `cargo update -p bog`, then `cargo test`.
 - `/openapi.json` describes the API from the handlers' types: a route added with `api_route` in `api.rs` is in it.

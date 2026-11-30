@@ -66,6 +66,17 @@ func newApp() *cli.Command {
 				}),
 			},
 			{
+				Name:     "dockerfile",
+				Usage:    "write the default Dockerfile into the project here: what `flop bog deploy` builds. A project made by `flop init` has one",
+				Metadata: changes("flop dockerfile --json"),
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "package", Aliases: []string{"p"}, Usage: "the binary it builds and runs (defaults to the [package] name in Cargo.toml)"},
+				},
+				Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
+					return of(WriteDockerfile(cmd.String("package")))
+				}),
+			},
+			{
 				Name:  "bog",
 				Usage: "build, deploy and run bogs",
 				Commands: []*cli.Command{

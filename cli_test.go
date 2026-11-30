@@ -107,7 +107,7 @@ func TestTheBinaryDescribesItself(t *testing.T) {
 	if r := runFlop(t, "http://127.0.0.1:1", "", nil, "version", "--json"); r.code != 0 || !strings.Contains(r.stdout, `"api":"http://127.0.0.1:1"`) {
 		t.Fatalf("version: %+v", r)
 	}
-	if r := runFlop(t, "http://127.0.0.1:1", "", nil, "docs"); r.code != 0 || !strings.HasPrefix(r.stdout, "# flop") {
+	if r := runFlop(t, "http://127.0.0.1:1", "", nil, "docs"); r.code != 0 || !strings.HasPrefix(r.stdout, "# flop") || !strings.Contains(r.stdout, docsIndex) {
 		t.Fatalf("docs: %+v", r)
 	}
 }
@@ -218,3 +218,7 @@ func TestTheGuideHasEveryExitStatus(t *testing.T) {
 		}
 	}
 }
+
+// the documentation's index for agents, which `flop docs` and a new
+// project's guide both link
+const docsIndex = "https://docs.flowercomputer.com/llms.txt"

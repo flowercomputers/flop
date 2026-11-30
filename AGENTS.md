@@ -80,6 +80,9 @@ flop init <name> --access public --json        # an API anyone may call: .next d
 # deploy the project in the current git repository, and wait until it is healthy
 flop bog deploy --json
 
+# a project not made by init has no Dockerfile, and a deploy refuses it (exit 2): write the default one, for a Rust project
+flop dockerfile --json                         # .files, written at the repository's root; exit 5 if it has a Dockerfile, which is left as it is
+
 # or deploy, and wait separately
 flop bog deploy --no-wait --json
 flop bog wait <bog> --timeout 10m --json      # exit 0 healthy, 6 timed out, 7 failed
@@ -126,6 +129,15 @@ flop bog status <bog> --json                    # deploy it once .data.pending i
 
 Commands that take a bog accept its name; `rollout`, `rebox`, `undeploy`, `resize` and `wait` also accept a deployment id, or the start of one.
 
+## What a deploy builds
+
+The `Dockerfile` at the root of the git repository, on Flower Computer: nothing is built on this machine, and it needs no Docker. The files uploaded are the tracked ones and the untracked ones git does not ignore.
+
+- `flop init` writes one with its starter, and `flop dockerfile` writes the same one into a Rust project that has none: it builds the cargo package with `cargo build --release` on `bog-build` (Rust, a C and C++ compiler, make, pkg-config, OpenSSL's headers) and runs its binary on `bog-run` (Debian 13 with certificates, time zones and OpenSSL's libraries).
+- It is the project's to change: a system package is an `apt-get install` line, a file the bog reads is a `COPY` into the last stage. Any Dockerfile will do if its image is for Linux, names its command (`CMD` or `ENTRYPOINT`), listens on `PORT`, answers `GET /healthz` and keeps its data in `BOG_DATA_DIR`.
+- A build fails (exit 7, `build_failed`) if the image names no command or is larger than a bog's may be: the build's last lines say which, and the limit.
+- Do not count on being root: on a box of its own the bog runs as another user, whatever the image says. It can write to `BOG_DATA_DIR`, which is kept, and elsewhere until its next restart.
+
 ## Where a bog runs
 
 `flop sizes --json` lists the machines a bog may run on (`.sizes[]`: `memory_gb`, `cpu`, `tier`, `price_per_hour`, which is the `default`, and whether this organization is `allowed` it) and the organization's limits (`.limits`). There are two kinds:
@@ -153,3 +165,14 @@ Only routers can reach a bog, so these headers can be trusted; any a client send
 ## What each command does
 
 `flop commands --json` lists every command: its arguments, its flags, whether it **changes** anything (`"changes": true`) or only reads, and an example. Read it before acting; prefer the read-only commands to find out where things stand.
+
+## The documentation
+
+The Flower documentation is at https://docs.flowercomputer.com, written for agents as well as people:
+
+- https://docs.flowercomputer.com/llms.txt: every page, as Markdown, in one index.
+- https://docs.flowercomputer.com/.well-known/agent-skills/flower-docs/SKILL.md: the docs as an Agent Skill.
+- https://docs.flowercomputer.com/reference/commands.json: every command as JSON, each linked to its section of the docs.
+- https://docs.flowercomputer.com/troubleshooting/: each error under its exact text.
+
+Any page also comes as Markdown: ask for it with `Accept: text/markdown`, or add `index.md` to its URL.

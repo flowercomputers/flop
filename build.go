@@ -32,7 +32,7 @@ func buildImage(ctx context.Context, o *ui, client *Client, packageFlag string, 
 	}
 	root, err := gitRoot(cwd)
 	if err != nil {
-		return built{}, usage(err.Error(), "run flop inside the git repository of a Rust project")
+		return built{}, usage(err.Error(), "run flop inside the project's git repository")
 	}
 
 	pkg, err := localPackage(packageFlag)
