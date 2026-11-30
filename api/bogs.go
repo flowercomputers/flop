@@ -22,6 +22,11 @@ type Bog struct {
 	Advice []string `json:"advice,omitempty"`
 }
 
+// GET /api/v1/bogs, by name
+type ListBogsResponse struct {
+	Bogs []Bog `json:"bogs"`
+}
+
 // BogNotDeployed is a bog's status when nothing runs it (its data, keys or
 // settings are kept).
 const BogNotDeployed = "not deployed"

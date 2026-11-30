@@ -71,7 +71,7 @@ func TestErrorsAreClassified(t *testing.T) {
 }
 
 func TestErrorsPrintAsJSONOrWithTheirHint(t *testing.T) {
-	e := fail("not_found", "no bog x", "see `flop bog deployments`")
+	e := fail("not_found", "no bog x", "see `flop bog list`")
 	var b bytes.Buffer
 	printError(&b, true, e)
 	var got struct{ Error cliError }
@@ -80,7 +80,7 @@ func TestErrorsPrintAsJSONOrWithTheirHint(t *testing.T) {
 	}
 	b.Reset()
 	printError(&b, false, e)
-	if b.String() != "error: no bog x\nhint: see `flop bog deployments`\n" {
+	if b.String() != "error: no bog x\nhint: see `flop bog list`\n" {
 		t.Fatalf("%q", b.String())
 	}
 }

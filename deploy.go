@@ -340,7 +340,7 @@ func waitForDeployment(ctx context.Context, client *Client, id string, gen int64
 			}
 		}
 		if d == nil {
-			return api.Deployment{}, fail("not_found", "the deployment disappeared while waiting (undeployed?)", "see `flop bog deployments`")
+			return api.Deployment{}, fail("not_found", "the deployment disappeared while waiting (undeployed?)", "see `flop bog list`")
 		}
 		obs := d.Observed
 		fresh := obs != nil && obs.At.After(since)

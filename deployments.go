@@ -293,7 +293,7 @@ func resolveDeployment(ctx context.Context, client *Client, target string) (api.
 	}
 	switch len(matches) {
 	case 0:
-		return api.Deployment{}, fail("not_found", fmt.Sprintf("no bog or deployment %q", target), "see `flop bog deployments`")
+		return api.Deployment{}, fail("not_found", fmt.Sprintf("no bog or deployment %q", target), "see `flop bog list`")
 	case 1:
 		return matches[0], nil
 	default:

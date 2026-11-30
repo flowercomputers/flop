@@ -120,6 +120,14 @@ func newApp() *cli.Command {
 						}),
 					},
 					{
+						Name:     "list",
+						Usage:    "list the organization's bogs: each one's status, machine, data and address (one not deployed is listed while its data or keys are kept)",
+						Metadata: reads("flop bog list --json"),
+						Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
+							return of(ListBogs(ctx))
+						}),
+					},
+					{
 						Name:      "status",
 						Usage:     "show one bog: its deployment, health, address, data and access",
 						ArgsUsage: "<bog>",

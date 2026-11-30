@@ -78,7 +78,7 @@ func classify(err error) *cliError {
 			}
 		case s == http.StatusNotFound:
 			e.Code = "not_found"
-			e.Hint = "see what there is: `flop bog deployments`, `flop bog volumes`, `flop bog keys list <bog>`"
+			e.Hint = "see what there is: `flop bog list`, `flop bog volumes`, `flop bog keys list <bog>`"
 		case s == http.StatusConflict:
 			e.Code = "conflict"
 		case s == http.StatusPaymentRequired:

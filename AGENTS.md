@@ -43,7 +43,7 @@ Result shapes follow Flower's API (a deployment, a bog, a key, ...). `flop bog d
 A failed command exits non-zero and, with `--json`, prints on stderr:
 
 ```json
-{"error":{"code":"not_found","message":"bog nope: no such bog (404)","hint":"see what there is: `flop bog deployments`, ...","status":404}}
+{"error":{"code":"not_found","message":"bog nope: no such bog (404)","hint":"see what there is: `flop bog list`, ...","status":404}}
 ```
 
 Branch on `code` (or the exit status); `hint` is the next step, often a command to run.
@@ -86,6 +86,9 @@ flop dockerfile --json                         # .files, written at the reposito
 # or deploy, and wait separately
 flop bog deploy --no-wait --json
 flop bog wait <bog> --timeout 10m --json      # exit 0 healthy, 6 timed out, 7 failed
+
+# every bog in the organization, by name; one not deployed is listed while its data or keys are kept
+flop bog list --json                           # .bogs[]: .name, .status, .healthy, .url, .deployment, .data, .access
 
 # look at one bog
 flop bog status <bog> --json

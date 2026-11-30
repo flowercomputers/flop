@@ -387,6 +387,12 @@ func (c *Client) GrowBogData(ctx context.Context, bog string, sizeGB int) (api.B
 	return out, err
 }
 
+func (c *Client) ListBogs(ctx context.Context) ([]api.Bog, error) {
+	var out api.ListBogsResponse
+	err := c.doJSON(ctx, http.MethodGet, "/api/v1/bogs", nil, &out)
+	return out.Bogs, err
+}
+
 func (c *Client) GetBog(ctx context.Context, name string) (api.Bog, error) {
 	var out api.Bog
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/bogs/"+url.PathEscape(name), nil, &out)
