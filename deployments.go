@@ -316,12 +316,18 @@ func deploymentGen(d api.Deployment) string {
 
 func deploymentState(d api.Deployment) string { return d.Status() }
 
+// deploymentHealth is whether a bog that runs answers its health check, and
+// "-" for one that does not run now: its box still reports one being deleted
+// as it was, and one that is starting, draining, stopped or failed has no
+// check to answer (its status says which).
 func deploymentHealth(d api.Deployment) string {
 	switch {
-	case d.Observed == nil, d.Observed.State == api.BogStateUnknown:
+	case d.Observed == nil, d.DesiredState == api.DesiredDeleted:
 		return "-"
 	case d.Observed.State == api.BogStateAsleep:
 		return "wakes on its next request"
+	case d.Observed.State != api.BogStateRunning:
+		return "-"
 	case d.Observed.Healthy:
 		return "healthy"
 	default:

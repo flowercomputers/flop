@@ -4,11 +4,11 @@
 #   bog-run    Debian 13 with certificates, time zones and OpenSSL's libraries
 # What else the build needs is an apt-get line in the first stage; what the
 # running bog needs, one in the last.
-FROM public.ecr.aws/g6n2v3s3/bog-build:1 AS build
+FROM public.ecr.aws/flowercomputer/bog-build:1 AS build
 WORKDIR /src
 COPY . .
 RUN cargo build --release
 
-FROM public.ecr.aws/g6n2v3s3/bog-run:1
+FROM public.ecr.aws/flowercomputer/bog-run:1
 COPY --from=build /src/target/release/bog-starter /app/server
 CMD ["/app/server"]
