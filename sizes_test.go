@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -28,7 +29,7 @@ type sizingSpade struct {
 
 func newSizingSpade(t *testing.T) (*sizingSpade, *Client) {
 	s := &sizingSpade{
-		d: api.Deployment{ID: "d1", Bog: "search", PeaterID: "i-old", MemoryGB: 8, CPU: "standard", Generation: 3,
+		d: api.Deployment{ID: "d1", Bog: "search", PeaterID: "i-old", Size: "small", MemoryGB: 4, CPU: "standard", Generation: 3,
 			DesiredState: api.DesiredRunning, BoxManaged: true, BoxState: api.BoxReady,
 			Observed: &api.Observation{State: api.BogStateRunning, Healthy: true, Generation: 3, At: time.Now(), DataSizeBytes: 20 << 30}},
 		data: api.BogVolume{Bog: "search", VolumeID: "vol-1", SizeGB: 20, AttachedTo: "i-old"},
@@ -53,17 +54,25 @@ func newSizingSpade(t *testing.T) (*sizingSpade, *Client) {
 		d, v := s.d, s.data
 		json.NewEncoder(w).Encode(api.Bog{Name: "search", Deployment: &d, Data: &v})
 	})
+	memory := map[string]int{"small": 4, "medium": 8, "large": 16, "xlarge": 32, "4xlarge": 128}
+	mux.HandleFunc("GET /api/v1/sizes", func(w http.ResponseWriter, r *http.Request) {
+		var sizes []api.Size
+		for _, name := range []string{"small", "medium", "large", "xlarge", "4xlarge"} {
+			sizes = append(sizes, api.Size{Name: name, MemoryGB: memory[name], Tier: api.TierStandard})
+		}
+		json.NewEncoder(w).Encode(api.SizesResponse{Sizes: sizes})
+	})
 	mux.HandleFunc("POST /api/v1/deployments/{id}/resize", func(w http.ResponseWriter, r *http.Request) {
 		var req api.ResizeDeploymentRequest
 		json.NewDecoder(r.Body).Decode(&req)
-		switch req.MemoryGB {
-		case 3:
-			http.Error(w, "no size with 3 GB of memory and more CPU", http.StatusBadRequest)
+		switch req.Size {
+		case "":
+			http.Error(w, "no size named", http.StatusBadRequest)
 			return
-		case 32:
-			http.Error(w, "a card on file is needed for any size but 2 GB standard", http.StatusPaymentRequired)
+		case "xlarge":
+			http.Error(w, "a card on file is needed for a box of its own", http.StatusPaymentRequired)
 			return
-		case 128:
+		case "4xlarge":
 			http.Error(w, "over the organization's limit: past its 64 GB limit", http.StatusConflict)
 			return
 		}
@@ -73,11 +82,11 @@ func newSizingSpade(t *testing.T) (*sizingSpade, *Client) {
 		s.mu.Unlock()
 		later(func() {
 			if s.failMove {
-				s.d.BoxState, s.d.BoxError = api.BoxReady, "EC2 has no 16 GB more box (m7g.xlarge) in us-east-2a right now"
+				s.d.BoxState, s.d.BoxError = api.BoxReady, "EC2 has no large box (r7g.large) in us-east-2a right now"
 				s.d.Observed.At = time.Now()
 				return
 			}
-			s.d.PeaterID, s.d.BoxState, s.d.MemoryGB, s.d.CPU = "i-new", api.BoxReady, req.MemoryGB, req.CPU
+			s.d.PeaterID, s.d.BoxState, s.d.Size, s.d.MemoryGB = "i-new", api.BoxReady, req.Size, memory[req.Size]
 			s.d.Observed = &api.Observation{State: api.BogStateRunning, Healthy: true, Generation: 3, At: time.Now()}
 		})
 		w.WriteHeader(http.StatusAccepted)
@@ -109,15 +118,15 @@ func newSizingSpade(t *testing.T) (*sizingSpade, *Client) {
 func TestResizeWaitsForTheMove(t *testing.T) {
 	s, client := newSizingSpade(t)
 	o, _, errs := testUI("", false, true)
-	r, err := resize(context.Background(), o, client, s.d, 16, "more", false, 5*time.Second)
-	if err != nil || !r.Waited || r.From != "8 GB standard" || r.To != "16 GB more" || r.Deployment.PeaterID != "i-new" {
+	r, err := resize(context.Background(), o, client, s.d, "large", false, 5*time.Second)
+	if err != nil || !r.Waited || r.From != "small" || r.To != "large" || r.Deployment.PeaterID != "i-new" {
 		t.Fatalf("resize: %v %+v\n%s", err, r, errs)
 	}
 	if !strings.Contains(errs.String(), "down while its data moves") {
 		t.Fatalf("does not say the bog is down: %s", errs)
 	}
 	// its own size: nothing asked
-	if r, err := resize(context.Background(), o, client, r.Deployment, 16, "more", false, time.Second); err != nil || !r.Unchanged {
+	if r, err := resize(context.Background(), o, client, r.Deployment, "large", false, time.Second); err != nil || !r.Unchanged {
 		t.Fatalf("to its own size: %v %+v", err, r)
 	}
 }
@@ -126,9 +135,9 @@ func TestResizeThatFailsSaysWhereTheBogIs(t *testing.T) {
 	s, client := newSizingSpade(t)
 	s.failMove = true
 	o, _, _ := testUI("", false, true)
-	_, err := resize(context.Background(), o, client, s.d, 16, "more", false, 5*time.Second)
+	_, err := resize(context.Background(), o, client, s.d, "large", false, 5*time.Second)
 	e := classify(err)
-	if e.Code != "bog_failed" || !strings.Contains(e.Message, "still runs at 8 GB standard") || !strings.Contains(e.Message, "m7g.xlarge") {
+	if e.Code != "bog_failed" || !strings.Contains(e.Message, "still runs at small") || !strings.Contains(e.Message, "r7g.large") {
 		t.Fatalf("a failed move: %+v", e)
 	}
 }
@@ -136,19 +145,19 @@ func TestResizeThatFailsSaysWhereTheBogIs(t *testing.T) {
 func TestResizeRefusals(t *testing.T) {
 	s, client := newSizingSpade(t)
 	o, _, _ := testUI("", false, true)
-	for memory, want := range map[int]struct {
+	for size, want := range map[string]struct {
 		code string
 		exit int
 		hint string
 	}{
-		3:   {"invalid", 2, "flop sizes"},
-		32:  {"payment_required", 9, ""},
-		128: {"conflict", 5, ""},
+		"huge":    {"usage", 2, "flop sizes"}, // no such name: not asked of Flower at all
+		"xlarge":  {"payment_required", 9, ""},
+		"4xlarge": {"conflict", 5, ""},
 	} {
-		_, err := resize(context.Background(), o, client, s.d, memory, "more", false, time.Second)
+		_, err := resize(context.Background(), o, client, s.d, size, false, time.Second)
 		e := classify(err)
 		if e.Code != want.code || exitCodes[e.Code] != want.exit || !strings.Contains(e.Hint, want.hint) {
-			t.Errorf("%d GB: %+v", memory, e)
+			t.Errorf("%s: %+v", size, e)
 		}
 	}
 }
@@ -183,20 +192,28 @@ func TestGrowWaitsForTheFilesystem(t *testing.T) {
 func TestSizesSaysWhatMayBeChosen(t *testing.T) {
 	l := sizeList{api.SizesResponse{
 		Sizes: []api.Size{
-			{MemoryGB: 2, CPU: "standard", VCPUs: 2, Burstable: true, PricePerHour: 227, Default: true, Allowed: true},
-			{MemoryGB: 16, CPU: "more", VCPUs: 4, PricePerHour: 1691, NotAllowed: "a card on file is needed for any size but 2 GB standard"},
+			{Name: "sleepy", MemoryGB: 2, CPU: "shared", Tier: api.TierSandbox, VCPUs: 1, Burstable: true, PricePerHour: 174, Default: true, Allowed: true},
+			{Name: "xsmall", MemoryGB: 2, CPU: "standard", Tier: api.TierStandard, VCPUs: 2, Burstable: true, PricePerHour: 227, Allowed: true},
+			{Name: "large", MemoryGB: 16, CPU: "standard", Tier: api.TierStandard, VCPUs: 2, PricePerHour: 1130, NotAllowed: "a card on file is needed for a box of its own"},
 		},
 		Data:   api.DataSizes{MinGB: 10, MaxGB: 1000, DefaultGB: 10, PricePerGBMonth: 800},
 		Limits: api.Limits{MemoryGB: 64, MemoryInUseGB: 8, DataGB: 500, DataKeptGB: 20},
 	}}
 	var out bytes.Buffer
 	l.human(&out)
-	for _, line := range strings.Split(out.String(), "\n") {
-		if strings.HasPrefix(line, "16 GB") && !strings.Contains(line, "more") {
-			t.Errorf("16 GB row without its CPU: %q", line)
+	gap := regexp.MustCompile(` {2,}`)
+	lines := strings.Split(out.String(), "\n")
+	for i, want := range []string{
+		"SIZE|MEMORY|CPU|PER HOUR|PER MONTH",
+		"sleepy|2 GB|1 shared vCPU|$0.0174|$12.70|the default: sleeps when idle and wakes on a request; billed awake only",
+		"xsmall|2 GB|2 vCPUs, burstable|$0.0227|$16.57",
+		"large|16 GB|2 vCPUs|$0.1130|$82.49|not now: a card on file is needed for a box of its own",
+	} {
+		if got := strings.Join(gap.Split(strings.TrimSpace(lines[i]), -1), "|"); got != want {
+			t.Errorf("line %d: got %q, want %q", i, got, want)
 		}
 	}
-	for _, want := range []string{"2 burstable", "$0.0227", "$16.57", "the default", "not now: a card on file",
+	for _, want := range []string{"flop bog deploy --size small", "flop bog resize <bog> <size>",
 		"10 to 1000 GB", "$0.08 per GB", "8 of 64 GB of memory", "20 of 500 GB of data"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q:\n%s", want, out.String())
@@ -211,31 +228,31 @@ func TestARedeployAtAnotherSizeMovesAndGrows(t *testing.T) {
 	o, _, errs := testUI("", false, true)
 	out := deployed{Bog: "search", Deployment: s.d, Waited: true}
 	if err := resizeAfterRollout(context.Background(), o, client, &out, deployOptions{Timeout: 5 * time.Second,
-		Size: sizing{MemoryGB: 8, CPU: "standard", DataGB: 10}}); err != nil || out.Resized != nil || out.Grown != nil {
+		Size: sizing{Size: "small", DataGB: 10}}); err != nil || out.Resized != nil || out.Grown != nil {
 		t.Fatalf("its own size, less data: %v %+v", err, out)
 	}
 	if err := resizeAfterRollout(context.Background(), o, client, &out, deployOptions{Timeout: 5 * time.Second,
-		Size: sizing{MemoryGB: 16, CPU: "more", DataGB: 30}}); err != nil {
+		Size: sizing{Size: "large", DataGB: 30}}); err != nil {
 		t.Fatal(err)
 	}
-	if out.Resized == nil || out.Resized.To != "16 GB more" || out.Grown == nil || out.Grown.ToGB != 30 || out.Deployment.MemoryGB != 16 {
-		t.Fatalf("redeploy at 16 GB more with 30 GB: %+v", out)
+	if out.Resized == nil || out.Resized.To != "large" || out.Grown == nil || out.Grown.ToGB != 30 || out.Deployment.Size != "large" {
+		t.Fatalf("redeploy at large with 30 GB: %+v", out)
 	}
-	if !strings.Contains(errs.String(), "Moving search from 8 GB standard to 16 GB more") || !strings.Contains(errs.String(), "Growing the data of search from 20 to 30 GB") {
+	if !strings.Contains(errs.String(), "Moving search from small to large") || !strings.Contains(errs.String(), "Growing the data of search from 20 to 30 GB") {
 		t.Fatalf("does not say both steps:\n%s", errs)
 	}
 }
 
 func TestStatusShowsTheMachineDataAndAdvice(t *testing.T) {
 	b := bogStatus{Bog: api.Bog{Name: "search", Status: "running",
-		Deployment: &api.Deployment{ID: "d1", PeaterID: "i-a", MemoryGB: 16, CPU: "more", Generation: 1,
+		Deployment: &api.Deployment{ID: "d1", PeaterID: "i-a", Size: "large", MemoryGB: 16, CPU: "standard", Generation: 1,
 			Observed: &api.Observation{State: api.BogStateRunning, Healthy: true, Generation: 1, DataUsedBytes: 12, DataSizeBytes: 100}},
 		Data:   &api.BogVolume{VolumeID: "vol-1", SizeGB: 30, AttachedTo: "i-a"},
 		Advice: []string{"ran out of memory 2 time(s) on its 16 GB box"}},
-		Machine: &api.Size{MemoryGB: 16, CPU: "more", VCPUs: 4, PricePerHour: 1691}}
+		Machine: &api.Size{Name: "large", MemoryGB: 16, CPU: "standard", VCPUs: 2, PricePerHour: 1130}}
 	var out bytes.Buffer
 	b.human(&out)
-	for _, want := range []string{"16 GB more (4 vCPUs), $0.1691 an hour", "30 GB, 12% used", "advice: ran out of memory 2 time(s)"} {
+	for _, want := range []string{"large (16 GB, 2 vCPUs), $0.1130 an hour", "30 GB, 12% used", "advice: ran out of memory 2 time(s)"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q:\n%s", want, out.String())
 		}
@@ -252,46 +269,5 @@ func TestStatusShowsASleepingSandboxBogOnFly(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q:\n%s", want, out.String())
 		}
-	}
-}
-
-func TestADeployBuildsForTheBogsTier(t *testing.T) {
-	deployed := []api.Deployment{{ID: "d1", Bog: "try", Tier: api.TierSandbox, DesiredState: api.DesiredRunning},
-		{ID: "d2", Bog: "big", Tier: api.TierStandard, DesiredState: api.DesiredRunning}}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/deployments", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(api.ListDeploymentsResponse{Deployments: deployed})
-	})
-	sandboxDefault := true
-	mux.HandleFunc("GET /api/v1/sizes", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(api.SizesResponse{Sizes: []api.Size{
-			{MemoryGB: 2, CPU: "shared", Tier: api.TierSandbox, Default: sandboxDefault},
-			{MemoryGB: 2, CPU: "standard", Tier: api.TierStandard, Default: !sandboxDefault}}})
-	})
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	client := NewClient(Config{URLs: URLConfig{APIBaseURL: srv.URL}, LocalConfig: LocalConfig{APIKey: "t", OrganizationID: "flower"}})
-	for _, c := range []struct {
-		name, cpu string
-		memory    int
-		want      string
-	}{
-		{"try", "", 0, api.ArchAMD64},         // in the sandbox: its rollout runs there
-		{"try", "standard", 0, api.ArchAMD64}, // still: the move after it builds for EC2
-		{"big", "shared", 0, api.ArchARM64},   // on EC2, the same
-		{"new", "shared", 0, api.ArchAMD64},   // a new one, at a shared size
-		{"new", "standard", 0, api.ArchARM64},
-		{"new", "", 0, api.ArchAMD64},  // no size: spade's default, the sandbox's
-		{"new", "", 2, api.ArchAMD64},  // a memory the sandbox has
-		{"new", "", 16, api.ArchARM64}, // more than it has: a box of its own
-	} {
-		got, err := archFor(context.Background(), client, deployOptions{Name: c.name, Size: sizing{CPU: c.cpu, MemoryGB: c.memory}})
-		if err != nil || got != c.want {
-			t.Errorf("%s at %d GB %q: %s %v, want %s", c.name, c.memory, c.cpu, got, err, c.want)
-		}
-	}
-	sandboxDefault = false // a spade without the sandbox
-	if got, _ := archFor(context.Background(), client, deployOptions{Name: "new"}); got != api.ArchARM64 {
-		t.Errorf("no sandbox, no size: %s", got)
 	}
 }

@@ -39,36 +39,68 @@ func Sizes(ctx context.Context) (sizeList, error) {
 
 func (l sizeList) human(out io.Writer) {
 	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "MEMORY\tCPU\tVCPUS\tPER HOUR\tPER MONTH\t")
+	fmt.Fprintln(tw, "SIZE\tMEMORY\tCPU\tPER HOUR\tPER MONTH\t")
 	for _, s := range l.Sizes {
-		vcpus := fmt.Sprint(s.VCPUs)
-		if s.Burstable {
-			vcpus += " burstable"
+		var notes []string
+		if s.Default {
+			notes = append(notes, "the default")
 		}
-		note := ""
-		switch {
-		case !s.Allowed:
-			note = "not now: " + s.NotAllowed
-		case s.Default:
-			note = "the default"
-		case s.Tier == api.TierSandbox && s.Sleeps == "suspend":
-			note = "sandbox: billed awake only; sleeps when idle, wakes in about 0.6 s"
-		case s.Tier == api.TierSandbox:
-			note = "sandbox: billed awake only; sleeps when idle, wakes from a cold start (about 1 s)"
+		if s.Tier == api.TierSandbox {
+			notes = append(notes, "sleeps when idle and wakes on a request; billed awake only")
 		}
-		fmt.Fprintf(tw, "%d GB\t%s\t%s\t%s\t%s\t%s\n", s.MemoryGB, s.CPU, vcpus,
-			dollars(s.PricePerHour, 4), dollars(s.PricePerHour*hoursPerMonth, 2), note)
+		if !s.Allowed {
+			notes = []string{"not now: " + s.NotAllowed}
+		}
+		fmt.Fprintf(tw, "%s\t%d GB\t%s\t%s\t%s\t%s\n", s.Name, s.MemoryGB, cpuOf(s),
+			dollars(s.PricePerHour, 4), dollars(s.PricePerHour*hoursPerMonth, 2), strings.Join(notes, ": "))
 	}
 	tw.Flush()
 	if sd := l.SandboxData; sd.MaxGB > 0 {
-		fmt.Fprintf(out, "\nsandbox data: %d to %d GB (default %d), %s per GB a month\n", sd.MinGB, sd.MaxGB, sd.DefaultGB, dollars(sd.PricePerGBMonth, 2))
+		fmt.Fprintf(out, "\nsleepy's data: %d to %d GB (default %d), %s per GB a month\n", sd.MinGB, sd.MaxGB, sd.DefaultGB, dollars(sd.PricePerGBMonth, 2))
 	}
 	d, lim := l.Data, l.Limits
 	fmt.Fprintf(out, "\ndata: %d to %d GB (default %d; it only grows), %s per GB a month\n",
 		d.MinGB, d.MaxGB, d.DefaultGB, dollars(d.PricePerGBMonth, 2))
-	fmt.Fprintf(out, "this organization: %d of %d GB of memory in use, %d of %d GB of data kept, %d of %d sandbox bogs running (Flower Computer raises these)\n",
+	fmt.Fprintf(out, "this organization: %d of %d GB of memory in use, %d of %d GB of data kept, %d of %d sleepy bogs running (Flower Computer raises these)\n",
 		lim.MemoryInUseGB, lim.MemoryGB, lim.DataKeptGB, lim.DataGB, lim.SandboxBogsInUse, lim.SandboxBogs)
-	fmt.Fprintln(out, "choose with `flop bog deploy --memory 16 --cpu more --data 30`, `flop bog resize`, `flop bog grow`")
+	fmt.Fprintln(out, "choose with `flop bog deploy --size small --data 30`, `flop bog resize <bog> <size>`, `flop bog grow`")
+}
+
+// cpuOf is a size's CPU as `flop sizes` and a bog's status print it
+func cpuOf(s api.Size) string {
+	switch {
+	case s.Tier == api.TierSandbox:
+		return "1 shared vCPU"
+	case s.Burstable:
+		return fmt.Sprintf("%d vCPUs, burstable", s.VCPUs)
+	}
+	return fmt.Sprintf("%d vCPUs", s.VCPUs)
+}
+
+// findSize is the size with that name ("": the default), as Flower lists
+// them for this organization.
+func findSize(ctx context.Context, client *Client, name string) (api.Size, error) {
+	sizes, err := client.GetSizes(ctx)
+	if err != nil {
+		return api.Size{}, fmt.Errorf("sizes: %w", err)
+	}
+	var names []string
+	for _, s := range sizes.Sizes {
+		if s.Name == name || (name == "" && s.Default) {
+			return s, nil
+		}
+		names = append(names, s.Name)
+	}
+	return api.Size{}, usage(fmt.Sprintf("there is no size %q: sizes are %s", name, strings.Join(names, ", ")), "see them with `flop sizes`")
+}
+
+// sizeOf is a deployment's size: its name, or for a size that has none any
+// more, its memory and CPU ("8 GB standard").
+func sizeOf(d api.Deployment) string {
+	if d.Size != "" {
+		return d.Size
+	}
+	return machine(d.MemoryGB, d.CPU)
 }
 
 // dollars is m with places decimals: $0.0227 an hour, $16.57 a month
@@ -76,7 +108,7 @@ func dollars(m api.Money, places int) string {
 	return fmt.Sprintf("$%.*f", places, float64(m)/float64(api.MoneyPerDollar))
 }
 
-// machine is a deployment's size in spade's words: "16 GB more"
+// machine is a size with no name, by its memory and CPU: "16 GB more"
 func machine(memoryGB int, cpu string) string {
 	if cpu == "" {
 		cpu = "standard"
@@ -84,10 +116,10 @@ func machine(memoryGB int, cpu string) string {
 	return fmt.Sprintf("%d GB %s", memoryGB, cpu)
 }
 
-// resized is what `flop bog resize` did: the bog's machine before and after
+// resized is what `flop bog resize` did: the bog's size before and after
 type resized struct {
 	Bog  string `json:"bog"`
-	From string `json:"from"` // "8 GB standard"
+	From string `json:"from"` // "small"
 	To   string `json:"to"`
 	// Unchanged: it already runs at that size; nothing was asked of spade
 	Unchanged  bool           `json:"unchanged,omitempty"`
@@ -106,45 +138,40 @@ func (r resized) human(w io.Writer) {
 	}
 }
 
-// Resize moves a bog to a machine of another size: a new box in the same
-// zone, its data moved (the bog is down meanwhile). memoryGB 0 or cpu ""
-// keep what it has. Waits for the move unless noWait.
-func Resize(ctx context.Context, o *ui, bog string, memoryGB int, cpu string, noWait bool, timeout time.Duration) (resized, error) {
+// Resize moves a bog to another size, by name: a new box in the same zone,
+// its data moved (the bog is down meanwhile). Waits for the move unless
+// noWait.
+func Resize(ctx context.Context, o *ui, bog, size string, noWait bool, timeout time.Duration) (resized, error) {
 	client, err := loggedInClient()
 	if err != nil {
 		return resized{}, err
 	}
-	if bog == "" {
-		return resized{}, usage("resize needs a bog", "flop bog resize <bog> --memory 16 [--cpu more]")
-	}
-	if memoryGB == 0 && cpu == "" {
-		return resized{}, usage("resize needs --memory, --cpu or both", "see the sizes with `flop sizes`")
+	if bog == "" || size == "" {
+		return resized{}, usage("resize needs a bog and a size", "flop bog resize <bog> <size>; see the sizes with `flop sizes`")
 	}
 	d, err := resolveDeployment(ctx, client, bog)
 	if err != nil {
 		return resized{}, err
 	}
-	return resize(ctx, o, client, d, memoryGB, cpu, noWait, timeout)
+	return resize(ctx, o, client, d, size, noWait, timeout)
 }
 
-func resize(ctx context.Context, o *ui, client *Client, d api.Deployment, memoryGB int, cpu string, noWait bool, timeout time.Duration) (resized, error) {
-	if memoryGB == 0 {
-		memoryGB = d.MemoryGB
-	}
-	if cpu == "" {
-		cpu = d.CPU
-	}
-	out := resized{Bog: d.Bog, From: machine(d.MemoryGB, d.CPU), To: machine(memoryGB, cpu), Deployment: d}
+func resize(ctx context.Context, o *ui, client *Client, d api.Deployment, size string, noWait bool, timeout time.Duration) (resized, error) {
+	out := resized{Bog: d.Bog, From: sizeOf(d), To: size, Deployment: d}
 	if out.From == out.To {
 		out.Unchanged = true
 		return out, nil
 	}
-	if (d.CPU == "shared") != (cpu == "shared") {
-		return move(ctx, o, client, d, out, memoryGB, cpu, noWait, timeout)
+	to, err := findSize(ctx, client, size)
+	if err != nil {
+		return resized{}, err
+	}
+	if (d.Tier == api.TierSandbox) != (to.Tier == api.TierSandbox) {
+		return move(ctx, o, client, d, out, noWait, timeout)
 	}
 	o.say("Moving %s from %s to %s: a new box in the same zone; the bog is down while its data moves (a few minutes)", d.Bog, out.From, out.To)
 	started := time.Now()
-	updated, err := client.ResizeDeployment(ctx, d.ID, api.ResizeDeploymentRequest{MemoryGB: memoryGB, CPU: cpu})
+	updated, err := client.ResizeDeployment(ctx, d.ID, api.ResizeDeploymentRequest{Size: size})
 	if err != nil {
 		return resized{}, sizeRefusal("resize", err)
 	}
@@ -156,7 +183,7 @@ func resize(ctx context.Context, o *ui, client *Client, d api.Deployment, memory
 		return resized{}, err
 	}
 	// a move that fails leaves the bog running where it was, at its size
-	if now := machine(out.Deployment.MemoryGB, out.Deployment.CPU); now != out.To {
+	if now := sizeOf(out.Deployment); now != out.To {
 		return resized{}, fail("bog_failed", fmt.Sprintf("%s could not move to %s and still runs at %s: %s", d.Bog, out.To, now, orDash(out.Deployment.BoxError)),
 			fmt.Sprintf("try again later (`flop bog resize %s`), or choose another size (`flop sizes`)", d.Bog))
 	}
@@ -164,20 +191,15 @@ func resize(ctx context.Context, o *ui, client *Client, d api.Deployment, memory
 	return out, nil
 }
 
-// move resizes across tiers: a shared size runs in the sandbox, the others
-// on a box of their own, so the bog moves with its data. It is built for
-// the other tier first (it keeps running), then is down from its final copy
-// until it is healthy there; a move that doesn't get healthy moves back.
-func move(ctx context.Context, o *ui, client *Client, d api.Deployment, out resized, memoryGB int, cpu string, noWait bool, timeout time.Duration) (resized, error) {
-	where := "a box of its own"
-	if cpu == "shared" {
-		where = "the sandbox"
-	}
-	o.say("Moving %s from %s to %s, on %s: it's built for there first and keeps running meanwhile, then is down while its data moves (a few minutes)",
-		d.Bog, out.From, out.To, where)
+// move resizes between sleepy and the other sizes: sleepy runs in the
+// sandbox, the others on a box of their own, so the bog moves with its data.
+// It is down from its final copy until it is healthy there; a move that
+// doesn't get healthy moves back.
+func move(ctx context.Context, o *ui, client *Client, d api.Deployment, out resized, noWait bool, timeout time.Duration) (resized, error) {
+	o.say("Moving %s from %s to %s: the bog is down while its data moves (a few minutes)", d.Bog, out.From, out.To)
 	var started api.MoveResponse
 	if err := client.doJSON(ctx, http.MethodPost, "/api/v1/deployments/"+url.PathEscape(d.ID)+"/resize",
-		api.ResizeDeploymentRequest{MemoryGB: memoryGB, CPU: cpu}, &started); err != nil {
+		api.ResizeDeploymentRequest{Size: out.To}, &started); err != nil {
 		return resized{}, sizeRefusal("resize", err)
 	}
 	if noWait {
@@ -203,7 +225,7 @@ func move(ctx context.Context, o *ui, client *Client, d api.Deployment, out resi
 		if strings.HasPrefix(b.Status, "moving") || b.Deployment == nil {
 			continue
 		}
-		now := machine(b.Deployment.MemoryGB, b.Deployment.CPU)
+		now := sizeOf(*b.Deployment)
 		switch {
 		case now == out.To && b.Healthy:
 			out.Deployment, out.Waited = *b.Deployment, true

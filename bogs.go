@@ -36,11 +36,11 @@ func (l bogList) human(w io.Writer) {
 		return
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tSTATUS\tHEALTH\tMACHINE\tDATA\tACCESS\tURL")
+	fmt.Fprintln(tw, "NAME\tSTATUS\tHEALTH\tSIZE\tDATA\tACCESS\tURL")
 	for _, b := range l.Bogs {
 		health, size, data := "-", "-", "-"
 		if d := b.Deployment; d != nil && b.Status != api.BogNotDeployed {
-			health, size = deploymentHealth(*d), machine(d.MemoryGB, d.CPU)
+			health, size = deploymentHealth(*d), sizeOf(*d)
 		}
 		if b.Data != nil {
 			data = fmt.Sprintf("%d GB", b.Data.SizeGB)

@@ -34,7 +34,7 @@ Add `--json` to any command (or set `FLOP_OUTPUT=json`):
 Result shapes follow Flower's API (a deployment, a bog, a key, ...). `flop bog deploy --json` returns:
 
 ```json
-{"bog":"search-server","created":false,"build":{"id":"...","package":"search-server","version":"58294f5","image":"...:58294f5-1793200805"},
+{"bog":"search-server","created":false,"build":{"id":"...","package":"search-server","version":"58294f5","image":"...:58294f5-1793200805-9f3a"},
  "waited":true,"deployment":{"id":"...","generation":4,...},"url":"https://search-server-whlyn.bog.run"}
 ```
 
@@ -105,7 +105,7 @@ flop bog env set <bog> FEATURE_X=on --json
 printf %s "$TOKEN" | flop bog env set --secret <bog> API_TOKEN --json
 
 # roll back: deploy an earlier build's image
-flop bog builds --json                          # pick an earlier .builds[].image_ref, built for where the bog runs now
+flop bog builds --json                          # pick an earlier .builds[].image_ref
 flop bog rollout <bog> --image <image> --json
 
 # a key for another service, or for many calls of your own
@@ -117,13 +117,13 @@ flop bog deploy --access public --json          # a NEW bog, public from its fir
 
 # sizes: what a bog's machine and data may be, what each costs, which this organization may choose
 flop sizes --json                               # .sizes[].default, .allowed; .not_allowed says why not
-flop bog deploy --memory 16 --cpu more --data 30 --json   # a new bog at that size; a deployed one rolls out, then moves to it and grows its data
-flop bog resize <bog> --memory 32 --json        # the same CPU at another memory. On a box of its own: a new box, down a few minutes; exit 7 if the move fails (it stays where it was)
-flop bog resize <bog> --memory 4 --cpu standard --json   # a sandbox bog, moved with its data to a box of its own
+flop bog deploy --size large --data 30 --json   # a new bog at that size; a deployed one rolls out, then moves to it and grows its data
+flop bog resize <bog> xlarge --json             # to another size, by name: a new box, down a few minutes; exit 7 if the move fails (it stays where it was)
+flop bog resize <bog> small --json              # a sleepy bog, moved with its data to a box of its own
 flop bog grow <bog> --data 50 --json            # online, while it serves; data only grows, and on a box of its own once in 6 hours (exit 5 says when)
 flop bog status <bog> --json                    # .advice: "ran out of memory …", "data is 87% full …"
 
-# a sandbox bog's data is copied once a day, and its last 7 copies kept: start it from one
+# a sleepy bog's data is copied once a day, and its last 7 copies kept: start it from one
 flop bog copies <bog> --json                    # .copies[], newest first; any with "state":"done"
 flop bog undeploy <bog> --json                  # a restore refuses a deployed bog, and one still stopping (exit 5)
 flop bog restore <bog> --snapshot <copy id> --json
@@ -139,25 +139,25 @@ The `Dockerfile` at the root of the git repository, on Flower Computer: nothing 
 - `flop init` writes one with its starter, and `flop dockerfile` writes the same one into a Rust project that has none: it builds the cargo package with `cargo build --release` on `bog-build` (Rust, a C and C++ compiler, make, pkg-config, OpenSSL's headers) and runs its binary on `bog-run` (Debian 13 with certificates, time zones and OpenSSL's libraries).
 - It is the project's to change: a system package is an `apt-get install` line, a file the bog reads is a `COPY` into the last stage. Any Dockerfile will do if its image is for Linux, names its command (`CMD` or `ENTRYPOINT`), listens on `PORT`, answers `GET /healthz` and keeps its data in `BOG_DATA_DIR`.
 - The build is named after the `[package]` in the root's `Cargo.toml`, and so is the bog unless `--name` says. A project with no `Cargo.toml` there passes `--package <name>` (exit 2 without it).
-- It is built for where the bog runs: arm64 on a box of its own, amd64 in the sandbox. A move between the two builds it again, so it has to build for both: leave `--platform` out of its `FROM` lines.
+- It is built for linux/amd64, which every bog runs on at every size: leave `--platform` out of its `FROM` lines, or name that one.
 - Every build starts on a new machine, with no cache.
-- A build fails (exit 7, `build_failed`) if the image is for the other architecture, names no command, or is larger than a bog's may be (200 MB, unpacked): the build's last lines say which.
+- A build fails (exit 7, `build_failed`) if the image is for another architecture, names no command, or is larger than a bog's may be (200 MB, unpacked): the build's last lines say which.
 - Do not count on being root: on a box of its own the bog runs as another user, whatever the image says. It can write to `BOG_DATA_DIR`, which is kept, and elsewhere until its next restart: on a box of its own up to 1 GB there, and past it a write fails with `no space left on device`.
 
 ## Where a bog runs
 
-`flop sizes --json` lists the machines a bog may run on (`.sizes[]`: `memory_gb`, `cpu`, `tier`, `price_per_hour`, which is the `default`, and whether this organization is `allowed` it) and the organization's limits (`.limits`). There are two kinds:
+A bog's size is one word: `sleepy`, `xsmall`, `small`, `medium`, `large`, `xlarge`. `flop sizes --json` lists them (`.sizes[]`: `name`, `memory_gb`, `vcpus`, `tier`, `price_per_hour`, which is the `default`, and whether this organization is `allowed` it) and the organization's limits (`.limits`). Choose one with `--size <name>` on a deploy, or `flop bog resize <bog> <name>`. There are two kinds:
 
-- **The sandbox** (`--cpu shared`, 1 or 2 GB of memory): where a new bog goes when no `--cpu` is named, and no more memory than it has. It sleeps after a few minutes without requests and wakes on its next one in under a second; only its time awake is billed. It needs no card, and an organization may run 3 at once. Its data is 1 to 10 GB.
-- **A box of its own** (`--cpu standard` or `more`, from 4 GB of memory): always on. It needs a card on file (exit 9, `payment_required`). Its data is 10 to 1000 GB. `--memory 16` alone is one too, with the standard CPU.
+- **`sleepy`** (2 GB of memory, a shared vCPU): where a new bog goes when no size is named. It sleeps after a few minutes without requests and wakes on its next one in under a second; only its time awake is billed. It needs no card, and an organization may run 3 at once. Its data is 1 to 10 GB.
+- **The others** (`xsmall` at 2 GB of memory, doubling at each step to `xlarge` at 32 GB): a box of its own, always on. It needs a card on file (exit 9, `payment_required`). Its data is 10 to 1000 GB. Two larger sizes, `2xlarge` and `4xlarge`, are listed for an organization Flower Computer has allowed them.
 
 A sleeping bog is `"status":"asleep"` and `"healthy":false` in `flop bog status`: nothing is wrong, and its next request wakes it. A change to a sleeping bog (a deploy, `env set`, a resize) wakes it too, so the change runs at once and `deploy` waits until it is healthy; it sleeps again when idle. `flop bog wait` on a bog that is asleep with nothing new waits for a request, and gives up with exit 6 if none comes: `flop bog curl <bog> /healthz` is one.
 
-Past one of the organization's limits (its bogs' memory in all, the data it keeps, its sandbox bogs) is exit 5 (`conflict`): Flower Computer raises limits.
+Past one of the organization's limits (its bogs' memory in all, the data it keeps, its sleepy bogs) is exit 5 (`conflict`): Flower Computer raises limits.
 
-`flop bog resize` with `--cpu standard` or `more` moves a sandbox bog, with its data, to a box of its own; `--cpu shared` moves one back, if its data fits in 10 GB. The bog is built again for where it is going and keeps running meanwhile, then is down a few minutes while its data moves; if it does not get healthy there, it moves back (exit 7).
+`flop bog resize <bog> small` (or any size but `sleepy`) moves a sleepy bog, with its data, to a box of its own; `flop bog resize <bog> sleepy` moves one back, if its data fits in 10 GB. The bog is down a few minutes while its data moves; if it does not get healthy there, it moves back (exit 7).
 
-A build is for one kind or the other. `flop bog deploy` builds for where the bog runs, or will. `flop bog build` builds for a box of its own unless given `--arch amd64` (the sandbox), and a `rollout` needs an image built for where the bog runs: a sandbox build's image ends in `-amd64`.
+One build runs at every size, so a `rollout` takes any of the bog's builds. An image built before 2026-12-01 for a box of its own is arm64, and no longer runs: deploy the bog again.
 
 ## Who may call a bog
 

@@ -46,7 +46,7 @@ These are preliminary: they will change as bog does. Each is shown once in the c
 - The files in `web/` are compiled into the binary (`include_bytes!` in `src/web.rs`): the `Dockerfile` copies the binary alone into the bog's image, so there is no directory to serve from. A change to one needs a build (`cargo run` again). A new file needs a line in `FILES` there, and `cargo test` fails for one left out.
 - They are plain HTML, CSS and JavaScript, with no build step: the `Dockerfile`'s build stage has Rust, and no Node. A page made with other tools needs its built files committed into `web/`, or Node added to the `Dockerfile`.
 - The page calls the API at its own address (`fetch("/sum")`), so nothing here needs CORS.
-- It does not poll. It asks for the sum when it loads, when it is looked at again, and with each addition: a request every few seconds would keep a sandbox bog awake, and billed.
+- It does not poll. It asks for the sum when it loads, when it is looked at again, and with each addition: a request every few seconds would keep a sleepy bog awake, and billed.
 
 ## This bog is public
 
@@ -82,7 +82,7 @@ To change a row's shape, add a new source with a new row type beside the old one
 - `SIGTERM` means stop: `main.rs` finishes its requests, then checkpoints.
 - What runs is the image the `Dockerfile` builds: this package's binary on Debian 13, and nothing else of this repository. A file the bog reads as it runs is embedded, as `src/web.rs` does the page, or copied into the last stage (`COPY`). A system library is an `apt-get install` line: its headers in the first stage, the library itself in the last. A build whose image is too large fails, and says the limit.
 - Outside `BOG_DATA_DIR` the bog may write (`/tmp`, say), and loses it at every restart. On a box of its own that is 1 GB at most.
-- With no size named it runs in the sandbox: it sleeps when idle and wakes on its next request.
+- With no size named it is `sleepy`: it sleeps when idle and wakes on its next request.
 
 ## Not here yet
 

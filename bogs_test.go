@@ -34,7 +34,7 @@ func TestBogListShowsEveryBog(t *testing.T) {
 	}
 	gap := regexp.MustCompile(` {2,}`)
 	for i, want := range [][]string{
-		{"NAME", "STATUS", "HEALTH", "MACHINE", "DATA", "ACCESS", "URL"},
+		{"NAME", "STATUS", "HEALTH", "SIZE", "DATA", "ACCESS", "URL"},
 		{"notes", "running", "healthy", "2 GB shared", "1 GB", "public", "https://notes-abc.bog.run"},
 		{"search", "not deployed", "-", "-", "10 GB", "private", "-"},
 		{"old", "deleting", "-", "2 GB shared", "1 GB", "private", "-"},

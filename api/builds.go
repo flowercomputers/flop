@@ -62,21 +62,13 @@ type BuildDone struct {
 	Image    string `json:"image,omitempty"`
 }
 
-// Request headers on POST /api/v1/builds. Dirty and Fresh are "true"/"false";
-// Arch is ArchARM64 (the default: EC2's Graviton boxes) or ArchAMD64 (the
-// sandbox tier on Fly).
+// Request headers on POST /api/v1/builds. Dirty and Fresh are "true"/"false".
+// Every build is for linux/amd64, which every bog runs on.
 const (
 	HeaderPackage = "X-Bog-Package"
 	HeaderGitSHA  = "X-Bog-Git-Sha"
 	HeaderDirty   = "X-Bog-Dirty"
 	HeaderFresh   = "X-Bog-Fresh"
-	HeaderArch    = "X-Bog-Arch"
-)
-
-// The architectures a bog is built for, as OCI images name them.
-const (
-	ArchARM64 = "arm64"
-	ArchAMD64 = "amd64"
 )
 
 // HeaderBuildID is set on the response before the stream begins, so a client

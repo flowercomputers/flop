@@ -90,8 +90,7 @@ func newApp() *cli.Command {
 							&cli.BoolFlag{Name: "build-only", Usage: "stop after the image is built and pushed"},
 							&cli.BoolFlag{Name: "no-wait", Usage: "return once the deployment is updated, without waiting for the box (then: flop bog wait)"},
 							&cli.DurationFlag{Name: "timeout", Value: 10 * time.Minute, Usage: "how long to wait for the box to run the new image (a new box takes a few minutes)"},
-							&cli.IntFlag{Name: "memory", Usage: "the machine's memory in GB (`flop sizes`); a deployed bog at another size moves to it after the rollout"},
-							&cli.StringFlag{Name: "cpu", Usage: "shared (the sandbox: sleeps when idle, billed awake only; the default where it runs, up to its memory), standard, or more (twice the vCPUs): a box of its own"},
+							&cli.StringFlag{Name: "size", Usage: "the bog's size by name: sleepy (sleeps when idle, billed awake only; the default), xsmall, small, medium, large, xlarge (`flop sizes` lists them); a deployed bog at another size moves to it after the rollout"},
 							&cli.IntFlag{Name: "data", Usage: "its data in GB: a new bog's size, or more than it has to grow it (it only grows)"},
 							&cli.StringFlag{Name: "access", Usage: "who may call a NEW bog: private (every request needs a key; the default) or public (anyone, any method). A bog that exists keeps its own (flop bog access changes it)"},
 						),
@@ -104,7 +103,7 @@ func newApp() *cli.Command {
 								BuildOnly: cmd.Bool("build-only"),
 								NoWait:    cmd.Bool("no-wait"),
 								Timeout:   cmd.Duration("timeout"),
-								Size:      sizing{MemoryGB: int(cmd.Int("memory")), CPU: cmd.String("cpu"), DataGB: int(cmd.Int("data"))},
+								Size:      sizing{Size: cmd.String("size"), DataGB: int(cmd.Int("data"))},
 							})
 						}),
 					},
@@ -112,16 +111,14 @@ func newApp() *cli.Command {
 						Name:     "build",
 						Usage:    "build and push an image without deploying it (same as deploy --build-only)",
 						Metadata: changes("flop bog build --json"),
-						Flags: append(buildFlags(),
-							&cli.StringFlag{Name: "arch", Usage: "arm64 for a box of its own (the default), or amd64 for the sandbox"},
-						),
+						Flags:    buildFlags(),
 						Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
-							return DeployBog(ctx, o, deployOptions{Package: cmd.String("package"), BuildOnly: true, Arch: cmd.String("arch")})
+							return DeployBog(ctx, o, deployOptions{Package: cmd.String("package"), BuildOnly: true})
 						}),
 					},
 					{
 						Name:     "list",
-						Usage:    "list the organization's bogs: each one's status, machine, data and address (one not deployed is listed while its data or keys are kept)",
+						Usage:    "list the organization's bogs: each one's status, size, data and address (one not deployed is listed while its data or keys are kept)",
 						Metadata: reads("flop bog list --json"),
 						Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
 							return of(ListBogs(ctx))
@@ -192,17 +189,15 @@ func newApp() *cli.Command {
 					},
 					{
 						Name:      "resize",
-						Usage:     "move a bog to a machine of another size (the bog is down while it moves; `flop sizes` lists them)",
-						ArgsUsage: "<bog>",
-						Metadata:  changes("flop bog resize search-server --memory 16 --cpu more"),
+						Usage:     "move a bog to another size, by name (the bog is down while it moves; `flop sizes` lists them)",
+						ArgsUsage: "<bog> <size>",
+						Metadata:  changes("flop bog resize search-server large"),
 						Flags: []cli.Flag{
-							&cli.IntFlag{Name: "memory", Usage: "memory in GB (`flop sizes` lists what each CPU offers; default: as it is)"},
-							&cli.StringFlag{Name: "cpu", Usage: "standard, more (twice the vCPUs), or shared (the sandbox: it moves there with its data); default: as it is"},
 							&cli.BoolFlag{Name: "no-wait", Usage: "return once Flower has the request, without waiting for the move"},
 							&cli.DurationFlag{Name: "timeout", Value: 15 * time.Minute, Usage: "how long to wait for the move"},
 						},
 						Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
-							return of(Resize(ctx, o, cmd.Args().First(), int(cmd.Int("memory")), cmd.String("cpu"), cmd.Bool("no-wait"), cmd.Duration("timeout")))
+							return of(Resize(ctx, o, cmd.Args().Get(0), cmd.Args().Get(1), cmd.Bool("no-wait"), cmd.Duration("timeout")))
 						}),
 					},
 					{
@@ -211,7 +206,7 @@ func newApp() *cli.Command {
 						ArgsUsage: "<bog>",
 						Metadata:  changes("flop bog grow search-server --data 30"),
 						Flags: []cli.Flag{
-							&cli.IntFlag{Name: "data", Usage: "the new size in GB (larger than now; at most 1000, or 10 in the sandbox)", Required: true},
+							&cli.IntFlag{Name: "data", Usage: "the new size in GB (larger than now; at most 1000, or 10 for a sleepy bog)", Required: true},
 							&cli.BoolFlag{Name: "no-wait", Usage: "return once Flower has the request, without waiting for the filesystem"},
 							&cli.DurationFlag{Name: "timeout", Value: 10 * time.Minute, Usage: "how long to wait for the filesystem to grow"},
 						},
@@ -363,7 +358,7 @@ func newApp() *cli.Command {
 					},
 					{
 						Name:      "copies",
-						Usage:     "list a sandbox bog's copies of its data (one a day, the last 7 kept), which `flop bog restore` starts it from",
+						Usage:     "list a sleepy bog's copies of its data (one a day, the last 7 kept), which `flop bog restore` starts it from",
 						ArgsUsage: "<bog>",
 						Metadata:  reads("flop bog copies search-server --json"),
 						Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
@@ -376,7 +371,7 @@ func newApp() *cli.Command {
 						ArgsUsage: "<bog>",
 						Metadata:  changes("flop bog restore search-server --snapshot snap-0123456789abcdef0"),
 						Flags: []cli.Flag{
-							&cli.StringFlag{Name: "snapshot", Usage: "snapshot id (snap-...); for a sandbox bog, the id of one of its copies (`flop bog copies`)", Required: true},
+							&cli.StringFlag{Name: "snapshot", Usage: "snapshot id (snap-...); for a sleepy bog, the id of one of its copies (`flop bog copies`)", Required: true},
 						},
 						Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
 							return of(Restore(ctx, cmd.Args().First(), cmd.String("snapshot")))
@@ -413,7 +408,7 @@ func newApp() *cli.Command {
 			},
 			{
 				Name:     "sizes",
-				Usage:    "the machine and data sizes a bog may have, their prices, and which this organization may choose",
+				Usage:    "the sizes a bog may have, by name, and its data's: their prices, and which this organization may choose",
 				Metadata: reads("flop sizes --json"),
 				Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
 					return of(Sizes(ctx))

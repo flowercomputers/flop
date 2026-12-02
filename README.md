@@ -20,6 +20,8 @@ flop init              # start a project: it asks its name, and whether it is an
 flop init notes        # the same, in ./notes (--kind and --access answer the rest)
 flop bog deploy        # build the project in the current git repository, from its Dockerfile, and run it
 flop dockerfile        # write the default Dockerfile into a Rust project that has none
+flop sizes             # the sizes a bog may have, by name, and what each costs
+flop bog resize notes small   # move a bog to another size
 flop --help            # every command
 ```
 

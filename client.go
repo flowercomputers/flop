@@ -235,7 +235,6 @@ type StartBuildRequest struct {
 	GitSHA  string
 	Dirty   bool
 	Tarball []byte
-	Arch    string // api.ArchARM64 ("" means it) or api.ArchAMD64
 }
 
 // BuildStream is an open NDJSON build stream from the server.
@@ -258,9 +257,6 @@ func (c *Client) StartBuild(ctx context.Context, req StartBuildRequest) (*BuildS
 		httpReq.Header.Set(api.HeaderGitSHA, req.GitSHA)
 	}
 	httpReq.Header.Set(api.HeaderDirty, strconv.FormatBool(req.Dirty))
-	if req.Arch != "" {
-		httpReq.Header.Set(api.HeaderArch, req.Arch)
-	}
 	if c.token != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+c.token)
 	}

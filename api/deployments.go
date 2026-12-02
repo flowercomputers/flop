@@ -43,6 +43,9 @@ type Deployment struct {
 	Port           int    `json:"port"`
 	// Tier: TierStandard (EC2) or TierSandbox (Fly)
 	Tier string `json:"tier"`
+	// Size is its machine's name (GET /api/v1/sizes); empty at a size that
+	// has none any more, which it keeps until it is resized
+	Size string `json:"size,omitempty"`
 	// its machine: memory, and CPU standard or more
 	// (sandbox: shared)
 	MemoryGB int    `json:"memory_gb"`
@@ -93,7 +96,12 @@ type CreateDeploymentRequest struct {
 	ImageRef string `json:"image_ref"`
 	PeaterID string `json:"peater_id,omitempty"` // empty: spade launches a box
 	Port     int    `json:"port,omitempty"`      // default 7877
-	// the machine (GET /api/v1/sizes lists them, and marks the default):
+	// Size is the machine by name (GET /api/v1/sizes lists them, and marks
+	// the default): sleepy, xsmall, small, ... Named, memory_gb and cpu are
+	// left out
+	Size string `json:"size,omitempty"`
+	// the machine the older way, until flop 2.0
+	// (docs/named-sizes-one-architecture.md):
 	// memory in GB, and CPU "standard" or "more" (a box of its own, 4 GB
 	// unless named) or "shared" (the sandbox, 2 GB unless named). No CPU
 	// named is the sandbox where spade runs one, unless more memory is
@@ -110,6 +118,9 @@ type CreateDeploymentRequest struct {
 // POST /api/v1/deployments/{id}/resize: a move to a box of this size (the
 // bog is down while its data moves). Either may be left out: it stays.
 type ResizeDeploymentRequest struct {
+	// Size is the size to move to, by name; named, memory_gb and cpu are
+	// left out
+	Size     string `json:"size,omitempty"`
 	MemoryGB int    `json:"memory_gb,omitempty"`
 	CPU      string `json:"cpu,omitempty"`
 }
@@ -147,7 +158,8 @@ const (
 type MoveResponse struct {
 	ID       string `json:"id"`
 	Bog      string `json:"bog"`
-	To       string `json:"to"` // the tier: standard (EC2) or sandbox
+	To       string `json:"to"`             // the tier: standard (EC2) or sandbox
+	Size     string `json:"size,omitempty"` // the size it moves to, by name
 	MemoryGB int    `json:"memory_gb"`
 	CPU      string `json:"cpu"`
 	State    string `json:"state"`

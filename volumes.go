@@ -54,7 +54,7 @@ func volumeState(v api.BogVolume) string {
 	case v.VolumeID == "":
 		return "creating"
 	case v.State == "fly":
-		return "in the sandbox"
+		return "on Fly"
 	case v.AttachedTo != "":
 		return "attached to " + v.AttachedTo
 	default:
@@ -96,7 +96,7 @@ func Copies(ctx context.Context, bog string) (copyList, error) {
 
 func (l copyList) human(out io.Writer) {
 	if len(l.Copies) == 0 {
-		fmt.Fprintf(out, "No copies of %s's data. A sandbox bog's data is copied once a day; a box of its own has none here.\n", l.Bog)
+		fmt.Fprintf(out, "No copies of %s's data. A sleepy bog's data is copied once a day; a box of its own has none here.\n", l.Bog)
 		return
 	}
 	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)

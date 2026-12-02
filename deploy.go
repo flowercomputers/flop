@@ -20,7 +20,6 @@ type deployOptions struct {
 	Box       string // instance to place a NEW deployment on (manual); empty: spade launches one
 	BuildOnly bool
 	NoWait    bool
-	Arch      string // the build's architecture: arm64 ("") or amd64
 	Timeout   time.Duration
 	Size      sizing
 	Access    string // who may call a NEW bog: private or public; "" names none
@@ -29,9 +28,8 @@ type deployOptions struct {
 // sizing is the machine and data a deploy asks for; zero values: what runs
 // (or spade's defaults, for a new bog)
 type sizing struct {
-	MemoryGB int
-	CPU      string
-	DataGB   int
+	Size   string // by name: sleepy, small, ... (`flop sizes`)
+	DataGB int
 }
 
 // deployed is what `flop bog deploy` did
@@ -91,19 +89,16 @@ func DeployBog(ctx context.Context, o *ui, opts deployOptions) (result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if opts.Arch != "" && opts.Arch != api.ArchARM64 && opts.Arch != api.ArchAMD64 {
-		return nil, usage("--arch is arm64 or amd64", "")
-	}
 	if opts.Access != "" && opts.Access != string(api.AccessPrivate) && opts.Access != string(api.AccessPublic) {
 		return nil, usage("--access is private or public", "")
 	}
-	arch := opts.Arch
-	if arch == "" && !opts.BuildOnly {
-		if arch, err = archFor(ctx, client, opts); err != nil {
+	// a size that doesn't exist is said before the build, not after it
+	if opts.Size.Size != "" {
+		if _, err := findSize(ctx, client, opts.Size.Size); err != nil {
 			return nil, err
 		}
 	}
-	b, err := buildImage(ctx, o, client, opts.Package, arch)
+	b, err := buildImage(ctx, o, client, opts.Package)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +117,7 @@ func DeployBog(ctx context.Context, o *ui, opts deployOptions) (result, error) {
 	}
 	switch {
 	case created && d.Tier == api.TierSandbox:
-		o.say("Deploying %s to the sandbox (%s): it sleeps when idle and wakes on its next request", d.Bog, shortID(d.ID))
+		o.say("Deploying %s at sleepy (%s): it sleeps when idle and wakes on its next request", d.Bog, shortID(d.ID))
 	case created && d.PeaterID == "":
 		o.say("Deploying %s to a new box (%s)", d.Bog, shortID(d.ID))
 	case created:
@@ -143,57 +138,6 @@ func DeployBog(ctx context.Context, o *ui, opts deployOptions) (result, error) {
 	return out, nil
 }
 
-// archFor is what a deploy builds for: a deployed bog, its tier's
-// architecture (a size asked for moves it after the rollout); a new one,
-// the sandbox's (amd64, on Fly) at a shared size, EC2's (arm64) at a
-// standard or more one, and with no CPU named, as spade places it: the
-// sandbox where that is its default and has the memory asked for, else EC2
-func archFor(ctx context.Context, client *Client, opts deployOptions) (string, error) {
-	name := opts.Name
-	if name == "" {
-		pkg, err := localPackage(opts.Package)
-		if err != nil {
-			return "", err
-		}
-		name = bogSlug(pkg)
-	}
-	list, err := client.ListDeployments(ctx)
-	if err != nil {
-		return "", fmt.Errorf("list deployments: %w", err)
-	}
-	for _, d := range list {
-		if d.Bog == name && d.DesiredState == api.DesiredRunning {
-			if d.Tier == api.TierSandbox {
-				return api.ArchAMD64, nil
-			}
-			return api.ArchARM64, nil
-		}
-	}
-	switch opts.Size.CPU {
-	case "shared":
-		return api.ArchAMD64, nil
-	case "":
-		if opts.Box != "" {
-			return api.ArchARM64, nil // a box named is EC2
-		}
-		sizes, err := client.GetSizes(ctx)
-		if err != nil {
-			return "", fmt.Errorf("sizes: %w", err)
-		}
-		isDefault, hasMemory := false, opts.Size.MemoryGB == 0
-		for _, s := range sizes.Sizes {
-			if s.Tier == api.TierSandbox {
-				isDefault = isDefault || s.Default
-				hasMemory = hasMemory || s.MemoryGB == opts.Size.MemoryGB
-			}
-		}
-		if isDefault && hasMemory {
-			return api.ArchAMD64, nil
-		}
-	}
-	return api.ArchARM64, nil
-}
-
 // resizeAfterRollout: a deployed bog asked for at another machine moves to
 // it, and with more data than it has, its data grows: two steps after the
 // rollout, said as such. A new bog had its size in
@@ -201,8 +145,8 @@ func archFor(ctx context.Context, client *Client, opts deployOptions) (string, e
 func resizeAfterRollout(ctx context.Context, o *ui, client *Client, out *deployed, opts deployOptions) error {
 	want := opts.Size
 	d := out.Deployment
-	if want.MemoryGB != 0 || want.CPU != "" {
-		if r, err := resize(ctx, o, client, d, want.MemoryGB, want.CPU, opts.NoWait, opts.Timeout); err != nil {
+	if want.Size != "" {
+		if r, err := resize(ctx, o, client, d, want.Size, opts.NoWait, opts.Timeout); err != nil {
 			return err
 		} else if !r.Unchanged {
 			out.Resized, out.Deployment = &r, r.Deployment
@@ -246,10 +190,7 @@ func deployImage(ctx context.Context, client *Client, name, box, image string, s
 		}
 		return updated, false, nil
 	}
-	req := api.CreateDeploymentRequest{Bog: name, ImageRef: image, PeaterID: box, MemoryGB: size.MemoryGB, CPU: size.CPU, DataGB: size.DataGB}
-	if size.CPU == "shared" {
-		req.Tier = api.TierSandbox // a shared size is the sandbox's
-	}
+	req := api.CreateDeploymentRequest{Bog: name, ImageRef: image, PeaterID: box, Size: size.Size, DataGB: size.DataGB}
 	if size.DataGB != 0 {
 		// data kept from an earlier deployment keeps its size here (spade
 		// refuses one for it); resizeAfterRollout grows it if asked for more
@@ -472,15 +413,11 @@ func (b bogStatus) human(w io.Writer) {
 		fmt.Fprintf(tw, "deployment\t%s, generation %s\n", d.ID, deploymentGen(*d))
 		fmt.Fprintf(tw, "image\t%s\n", d.ImageRef)
 		fmt.Fprintf(tw, "box\t%s\n", box(*d))
-		m := machine(d.MemoryGB, d.CPU)
+		m := sizeOf(*d)
 		if s := b.Machine; s != nil {
-			m += fmt.Sprintf(" (%d vCPUs", s.VCPUs)
-			if s.Burstable {
-				m += ", burstable"
-			}
-			m += fmt.Sprintf("), %s an hour", dollars(s.PricePerHour, 4))
+			m += fmt.Sprintf(" (%d GB, %s), %s an hour", s.MemoryGB, cpuOf(*s), dollars(s.PricePerHour, 4))
 		}
-		fmt.Fprintf(tw, "machine\t%s\n", m)
+		fmt.Fprintf(tw, "size\t%s\n", m)
 	}
 	if b.Data != nil {
 		used := ""
@@ -530,7 +467,7 @@ func BogStatus(ctx context.Context, bog string) (bogStatus, error) {
 		// its vCPUs and price; status stands without them
 		if sizes, err := client.GetSizes(ctx); err == nil {
 			for _, s := range sizes.Sizes {
-				if s.MemoryGB == d.MemoryGB && s.CPU == d.CPU {
+				if s.MemoryGB == d.MemoryGB && s.CPU == d.CPU { // a size with no name any more is not listed
 					out.Machine = &s
 				}
 			}

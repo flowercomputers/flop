@@ -40,7 +40,7 @@ func TestVolumesTable(t *testing.T) {
 		{Bog: "old", RestoredFrom: "snap-9", SizeGB: 20, CreatedAt: time.Now()},
 		{Bog: "try", VolumeID: "vol_1", SizeGB: 1, State: "fly", CreatedAt: time.Now()},
 	}}.human(&out)
-	for _, want := range []string{"attached to i-a", "kept (detached)", "restore from snap-9 at next deploy", "in the sandbox", "4 volumes, 41 GB kept"} {
+	for _, want := range []string{"attached to i-a", "kept (detached)", "restore from snap-9 at next deploy", "on Fly", "4 volumes, 41 GB kept"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("table lacks %q:\n%s", want, out.String())
 		}

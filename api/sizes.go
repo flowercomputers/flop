@@ -3,6 +3,9 @@ package api
 // Size is a machine a bog can run on (GET /api/v1/sizes): an amount of
 // memory, and how much CPU comes with it
 type Size struct {
+	// Name is the one word a size is chosen by: sleepy, xsmall, small,
+	// medium, large, xlarge, 2xlarge, 4xlarge
+	Name     string `json:"name"`
 	MemoryGB int    `json:"memory_gb"`
 	CPU      string `json:"cpu"` // "standard", or "more": twice the vCPUs at the same memory; "shared": the sandbox
 	// Tier: "standard" (a box of its own, on EC2) or "sandbox" (Fly; it
