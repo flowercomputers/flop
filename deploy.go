@@ -85,6 +85,12 @@ func DeployBog(ctx context.Context, o *ui, opts deployOptions) (result, error) {
 	if err := requireDockerfile(); err != nil {
 		return nil, err
 	}
+	// the port the bog listens on, from the Dockerfile: a mistake there is
+	// said before anything is uploaded
+	port, exposed, err := projectPort()
+	if err != nil {
+		return nil, err
+	}
 	client, err := loggedInClient()
 	if err != nil {
 		return nil, err
@@ -98,7 +104,7 @@ func DeployBog(ctx context.Context, o *ui, opts deployOptions) (result, error) {
 			return nil, err
 		}
 	}
-	b, err := buildImage(ctx, o, client, opts.Package)
+	b, err := buildImage(ctx, o, client, opts.Package, port, exposed)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +352,7 @@ func waitForDeployment(ctx context.Context, client *Client, id string, gen int64
 		if time.Now().After(deadline) {
 			if unhealthy {
 				return *d, fail("bog_failed", fmt.Sprintf("gave up after %s: generation %d is running but its health check (GET /healthz) never passed", timeout, gen),
-					fmt.Sprintf("a bog must answer 200 at GET /healthz on its port; see `flop bog logs %s`", d.Bog))
+					fmt.Sprintf("a bog must answer 200 at GET /healthz on its port, %d (its PORT); see `flop bog logs %s`", d.Port, d.Bog))
 			}
 			if asleep {
 				return *d, fail("timeout", fmt.Sprintf("gave up after %s: %s is asleep at generation %d", timeout, d.Bog, gen),

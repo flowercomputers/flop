@@ -32,11 +32,14 @@ type Build struct {
 	Fresh          bool        `json:"fresh"`
 	Status         BuildStatus `json:"status"`
 	ImageRef       string      `json:"image_ref,omitempty"`
-	ExitCode       *int        `json:"exit_code,omitempty"`
-	TarballBytes   int64       `json:"tarball_bytes"`
-	CreatedAt      time.Time   `json:"created_at"`
-	StartedAt      *time.Time  `json:"started_at,omitempty"`
-	FinishedAt     *time.Time  `json:"finished_at,omitempty"`
+	// Port is the port the image listens on: its Dockerfile's EXPOSE, or the
+	// default where it has none. 0: the build named none
+	Port         int        `json:"port,omitempty"`
+	ExitCode     *int       `json:"exit_code,omitempty"`
+	TarballBytes int64      `json:"tarball_bytes"`
+	CreatedAt    time.Time  `json:"created_at"`
+	StartedAt    *time.Time `json:"started_at,omitempty"`
+	FinishedAt   *time.Time `json:"finished_at,omitempty"`
 }
 
 type ListBuildsResponse struct {
@@ -69,6 +72,9 @@ const (
 	HeaderGitSHA  = "X-Bog-Git-Sha"
 	HeaderDirty   = "X-Bog-Dirty"
 	HeaderFresh   = "X-Bog-Fresh"
+	// HeaderPort is the port the build's image listens on, read from its
+	// Dockerfile by flop: a deployment of the image takes it
+	HeaderPort = "X-Bog-Port"
 )
 
 // HeaderBuildID is set on the response before the stream begins, so a client

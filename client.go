@@ -234,6 +234,9 @@ type StartBuildRequest struct {
 	Package string
 	GitSHA  string
 	Dirty   bool
+	// Port is the port the image listens on (its Dockerfile's EXPOSE, or the
+	// default), which spade keeps with the build
+	Port    int
 	Tarball []byte
 }
 
@@ -257,6 +260,9 @@ func (c *Client) StartBuild(ctx context.Context, req StartBuildRequest) (*BuildS
 		httpReq.Header.Set(api.HeaderGitSHA, req.GitSHA)
 	}
 	httpReq.Header.Set(api.HeaderDirty, strconv.FormatBool(req.Dirty))
+	if req.Port != 0 {
+		httpReq.Header.Set(api.HeaderPort, strconv.Itoa(req.Port))
+	}
 	if c.token != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+c.token)
 	}

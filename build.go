@@ -17,6 +17,9 @@ type built struct {
 	Package string `json:"package"`
 	Version string `json:"version"` // the commit, -dirty for uncommitted changes
 	Image   string `json:"image"`
+	// Port is the port the image listens on, which a deployment of it takes:
+	// the Dockerfile's EXPOSE, or the default where it has none
+	Port int `json:"port"`
 }
 
 func (b built) human(w io.Writer) {
@@ -24,8 +27,10 @@ func (b built) human(w io.Writer) {
 }
 
 // buildImage packages the current git repo, builds it remotely, and returns
-// what it built. The build's output goes to stderr, as it comes.
-func buildImage(ctx context.Context, o *ui, client *Client, packageFlag string) (built, error) {
+// what it built. The build's output goes to stderr, as it comes. port is the
+// one the bog listens on (projectPort), kept with the build: a deployment of
+// its image takes it.
+func buildImage(ctx context.Context, o *ui, client *Client, packageFlag string, port int, exposed bool) (built, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return built{}, err
@@ -49,6 +54,11 @@ func buildImage(ctx context.Context, o *ui, client *Client, packageFlag string) 
 		version = "no-commits"
 	}
 	o.say("Packaging %s (%s)", pkg, version)
+	if exposed {
+		o.say("port %d (EXPOSE)", port)
+	} else {
+		o.say("port %d ($PORT)", port)
+	}
 
 	tarball, err := sourceTarball(root)
 	if err != nil {
@@ -64,6 +74,7 @@ func buildImage(ctx context.Context, o *ui, client *Client, packageFlag string) 
 		Package: pkg,
 		GitSHA:  sha,
 		Dirty:   dirty,
+		Port:    port,
 		Tarball: tarball,
 	})
 	if err != nil {
@@ -85,7 +96,7 @@ func buildImage(ctx context.Context, o *ui, client *Client, packageFlag string) 
 			Hint: "its output is above, on stderr; fix it and deploy again"}
 	}
 	o.say("Build succeeded: %s", done.Image)
-	return built{ID: stream.BuildID, Package: pkg, Version: version, Image: done.Image}, nil
+	return built{ID: stream.BuildID, Package: pkg, Version: version, Image: done.Image, Port: port}, nil
 }
 
 func mb(n int) float64 {

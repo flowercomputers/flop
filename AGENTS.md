@@ -34,7 +34,7 @@ Add `--json` to any command (or set `FLOP_OUTPUT=json`):
 Result shapes follow Flower's API (a deployment, a bog, a key, ...). `flop bog deploy --json` returns:
 
 ```json
-{"bog":"search-server","created":false,"build":{"id":"...","package":"search-server","version":"58294f5","image":"...:58294f5-1793200805-9f3a"},
+{"bog":"search-server","created":false,"build":{"id":"...","package":"search-server","version":"58294f5","image":"...:58294f5-1793200805-9f3a","port":7877},
  "waited":true,"deployment":{"id":"...","generation":4,...},"url":"https://search-server-whlyn.bog.run"}
 ```
 
@@ -137,7 +137,9 @@ Commands that take a bog accept its name; `rollout`, `rebox`, `undeploy`, `resiz
 The `Dockerfile` at the root of the git repository, on Flower Computer: nothing is built on this machine, and it needs no Docker. The files uploaded are the tracked ones and the untracked ones git does not ignore.
 
 - `flop init` writes one with its starter, and `flop dockerfile` writes the same one into a Rust project that has none: it builds the cargo package with `cargo build --release` on `bog-build` (Rust, a C and C++ compiler, make, pkg-config, OpenSSL's headers) and runs its binary on `bog-run` (Debian 13 with certificates, time zones and OpenSSL's libraries).
-- It is the project's to change: a system package is an `apt-get install` line, a file the bog reads is a `COPY` into the last stage. Any Dockerfile will do if its image is for Linux, names its command (`CMD` or `ENTRYPOINT`), listens on `PORT`, answers `GET /healthz` and keeps its data in `BOG_DATA_DIR`.
+- It is the project's to change: a system package is an `apt-get install` line, a file the bog reads is a `COPY` into the last stage. Any Dockerfile will do if its image is for Linux, names its command (`CMD` or `ENTRYPOINT`), listens on its port, answers `GET /healthz` there and keeps its data in `BOG_DATA_DIR`.
+- A bog receives its requests on one port, and `PORT` is set to it: 7877, or the port the Dockerfile's last stage `EXPOSE`s. So a program that reads `PORT` needs no `EXPOSE`, and one that always listens on 3000 says `EXPOSE 3000`. The deploy prints which (`port 3000 (EXPOSE)`), and `.build.port` has it. flop reads the Dockerfile before uploading anything and refuses (exit 2) more than one port, a range, UDP, a variable (`EXPOSE $PORT`), or a port below 1024; an `EXPOSE` in an earlier stage or in a base image does not count. The port belongs to the build: a `rollout` to an earlier build puts the bog back on that build's port.
+- An API and a web front end in one bog are still one port: either one server that answers both, split by path, or a proxy on the bog's port with the others listening on 127.0.0.1, which need no `EXPOSE`.
 - The build is named after the `[package]` in the root's `Cargo.toml`, and so is the bog unless `--name` says. A project with no `Cargo.toml` there passes `--package <name>` (exit 2 without it).
 - It is built for linux/amd64, which every bog runs on at every size: leave `--platform` out of its `FROM` lines, or name that one.
 - Every build starts on a new machine, with no cache.

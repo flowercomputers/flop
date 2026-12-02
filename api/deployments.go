@@ -90,22 +90,22 @@ type Deployment struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
+// DefaultPort is the port of a bog that names none: it listens on its PORT.
+const DefaultPort = 7877
+
 // POST /api/v1/deployments
 type CreateDeploymentRequest struct {
 	Bog      string `json:"bog"`
 	ImageRef string `json:"image_ref"`
 	PeaterID string `json:"peater_id,omitempty"` // empty: spade launches a box
-	Port     int    `json:"port,omitempty"`      // default 7877
+	// Port is where the bog listens (its PORT), from 1024 up. None named:
+	// the port of the image's build (its Dockerfile's EXPOSE), or 7877
+	Port int `json:"port,omitempty"`
 	// Size is the machine by name (GET /api/v1/sizes lists them, and marks
-	// the default): sleepy, xsmall, small, ... Named, memory_gb and cpu are
-	// left out
+	// the default): sleepy, xsmall, small, ... None named is the default
 	Size string `json:"size,omitempty"`
-	// the machine the older way, until flop 2.0
-	// (docs/named-sizes-one-architecture.md):
-	// memory in GB, and CPU "standard" or "more" (a box of its own, 4 GB
-	// unless named) or "shared" (the sandbox, 2 GB unless named). No CPU
-	// named is the sandbox where spade runs one, unless more memory is
-	// named than the sandbox has: that is standard
+	// how a request named the machine before flop 2.0, and refused since:
+	// read only to say so
 	MemoryGB int    `json:"memory_gb,omitempty"`
 	CPU      string `json:"cpu,omitempty"`
 	// Tier: TierStandard (EC2) or TierSandbox (Fly); empty: the CPU's
@@ -115,12 +115,12 @@ type CreateDeploymentRequest struct {
 	DataGB int `json:"data_gb,omitempty"`
 }
 
-// POST /api/v1/deployments/{id}/resize: a move to a box of this size (the
-// bog is down while its data moves). Either may be left out: it stays.
+// POST /api/v1/deployments/{id}/resize: a move to this size (the bog is
+// down while its data moves).
 type ResizeDeploymentRequest struct {
-	// Size is the size to move to, by name; named, memory_gb and cpu are
-	// left out
-	Size     string `json:"size,omitempty"`
+	// Size is the size to move to, by name
+	Size string `json:"size,omitempty"`
+	// refused since flop 2.0, as on a create
 	MemoryGB int    `json:"memory_gb,omitempty"`
 	CPU      string `json:"cpu,omitempty"`
 }
@@ -129,6 +129,9 @@ type ResizeDeploymentRequest struct {
 // peater rolls out with its drain-then-swap handover
 type UpdateDeploymentRequest struct {
 	ImageRef string `json:"image_ref"`
+	// Port, as on a create. None named: the port of the image's build, or
+	// the one the bog has
+	Port int `json:"port,omitempty"`
 }
 
 // VolumeState tracks a deployment's data volume; empty when volumes are not

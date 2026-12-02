@@ -101,3 +101,24 @@ func TestDockerfileKeepsTheProjectsOwnIgnoreFileAndTakesAName(t *testing.T) {
 		t.Fatalf("outside a repository: %v", err)
 	}
 }
+
+// a Dockerfile whose port flop cannot use is said before anything else: no
+// login, nothing uploaded
+func TestADeployRefusesADockerfileThatExposesMoreThanOnePort(t *testing.T) {
+	root := project(t)
+	t.Setenv("HOME", t.TempDir())
+	writeFile(t, filepath.Join(root, "Dockerfile"), "FROM scratch\nEXPOSE 3000\nEXPOSE 8080\n")
+	o, _, _ := testUI("", false, false)
+	_, err := DeployBog(t.Context(), o, deployOptions{})
+	if c := classify(err); c.Code != "usage" || !strings.Contains(c.Message, "exposes 2 ports (3000, 8080)") {
+		t.Fatalf("two ports: %v", err)
+	}
+	// with one it gets as far as needing a login
+	writeFile(t, filepath.Join(root, "Dockerfile"), "FROM scratch\nEXPOSE 3000\n")
+	if port, exposed, err := projectPort(); err != nil || port != 3000 || !exposed {
+		t.Fatalf("one port: %d %v %v", port, exposed, err)
+	}
+	if _, err := DeployBog(t.Context(), o, deployOptions{}); classify(err).Code != "not_logged_in" {
+		t.Fatalf("one port, no login: %v", err)
+	}
+}
