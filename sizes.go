@@ -63,7 +63,7 @@ func (l sizeList) human(out io.Writer) {
 		d.MinGB, d.MaxGB, d.DefaultGB, dollars(d.PricePerGBMonth, 2))
 	fmt.Fprintf(out, "this organization: %d of %d GB of memory in use, %d of %d GB of data kept, %d of %d sleepy bogs running (Flower Computer raises these)\n",
 		lim.MemoryInUseGB, lim.MemoryGB, lim.DataKeptGB, lim.DataGB, lim.SandboxBogsInUse, lim.SandboxBogs)
-	fmt.Fprintln(out, "choose with `flop bog deploy --size small --data 30`, `flop bog resize <bog> <size>`, `flop bog grow`")
+	fmt.Fprintln(out, "choose with `flop bog deploy --size small --data 30`, `flop bog resize <size>`, `flop bog grow`")
 }
 
 // cpuOf is a size's CPU as `flop sizes` and a bog's status print it
@@ -133,8 +133,12 @@ func (r resized) human(w io.Writer) {
 		fmt.Fprintf(w, "%s already runs at %s\n", r.Bog, r.To)
 	case r.Waited:
 		fmt.Fprintf(w, "%s runs at %s on %s\n", r.Bog, r.To, box(r.Deployment))
+	case r.From == "sleepy" || r.To == "sleepy":
+		// its deployment is replaced by one on the other side: there is none to
+		// wait on by name until it has moved
+		fmt.Fprintf(w, "Moving %s from %s to %s; see how it goes with `flop bog status --bog %s`\n", r.Bog, r.From, r.To, r.Bog)
 	default:
-		fmt.Fprintf(w, "Moving %s from %s to %s; follow with `flop bog wait %s`\n", r.Bog, r.From, r.To, r.Bog)
+		fmt.Fprintf(w, "Moving %s from %s to %s; follow with `flop bog wait --bog %s`\n", r.Bog, r.From, r.To, r.Bog)
 	}
 }
 
@@ -147,7 +151,7 @@ func Resize(ctx context.Context, o *ui, bog, size string, noWait bool, timeout t
 		return resized{}, err
 	}
 	if bog == "" || size == "" {
-		return resized{}, usage("resize needs a bog and a size", "flop bog resize <bog> <size>; see the sizes with `flop sizes`")
+		return resized{}, usage("resize needs a size", "flop bog resize <size>; see the sizes with `flop sizes`")
 	}
 	d, err := resolveDeployment(ctx, client, bog)
 	if err != nil {
@@ -179,13 +183,14 @@ func resize(ctx context.Context, o *ui, client *Client, d api.Deployment, size s
 	if noWait {
 		return out, nil
 	}
+	defer o.waitingFor("ctrl-c stops flop waiting, not the move", stillMoving(d.Bog, out.To), followWith(d.Bog))()
 	if out.Deployment, err = waitForDeployment(ctx, client, d.ID, d.Generation, started, 2*time.Second, timeout, o.err); err != nil {
 		return resized{}, err
 	}
 	// a move that fails leaves the bog running where it was, at its size
 	if now := sizeOf(out.Deployment); now != out.To {
 		return resized{}, fail("bog_failed", fmt.Sprintf("%s could not move to %s and still runs at %s: %s", d.Bog, out.To, now, orDash(out.Deployment.BoxError)),
-			fmt.Sprintf("try again later (`flop bog resize %s`), or choose another size (`flop sizes`)", d.Bog))
+			fmt.Sprintf("try again later (`flop bog resize %s --bog %s`), or choose another size (`flop sizes`)", out.To, d.Bog))
 	}
 	out.Waited = true
 	return out, nil
@@ -205,15 +210,21 @@ func move(ctx context.Context, o *ui, client *Client, d api.Deployment, out resi
 	if noWait {
 		return out, nil
 	}
+	// its deployment is replaced by the one on the other side, so there is
+	// none to wait on by name until it has moved: its status says how it goes
+	defer o.waitingFor("ctrl-c stops flop waiting, not the move", stillMoving(d.Bog, out.To), fmt.Sprintf("see how it goes with `flop bog status --bog %s`", d.Bog))()
+	p := newProgress(o.err)
+	defer p.end()
+	phase := "" // the last one said
 	deadline := time.Now().Add(timeout)
 	for {
 		if time.Now().After(deadline) {
-			return resized{}, fail("timeout", fmt.Sprintf("%s is still moving after %s", d.Bog, timeout), fmt.Sprintf("follow with `flop bog status %s`", d.Bog))
+			return resized{}, fail("timeout", fmt.Sprintf("%s is still moving after %s", d.Bog, timeout), fmt.Sprintf("follow with `flop bog status --bog %s`", d.Bog))
 		}
 		select {
 		case <-ctx.Done():
 			return resized{}, ctx.Err()
-		case <-time.After(3 * time.Second):
+		case <-time.After(movePoll):
 		}
 		b, err := client.GetBog(ctx, d.Bog)
 		if err != nil {
@@ -222,19 +233,51 @@ func move(ctx context.Context, o *ui, client *Client, d api.Deployment, out resi
 			}
 			return resized{}, err
 		}
-		if strings.HasPrefix(b.Status, "moving") || b.Deployment == nil {
+		if mv := b.Moving; mv != nil {
+			// each phase as it starts, then what its deployment on the other
+			// side says, as a deploy's wait says it
+			if mv.Phase != phase {
+				phase = mv.Phase
+				p.say(movePhase(*mv))
+			}
+			// for a moment after the switch the bog's deployment is still the
+			// one it left, stopping: only the one on the other side is its start
+			if d := b.Deployment; mv.Phase == api.MoveStarting && d != nil && d.Tier == mv.To && d.DesiredState == api.DesiredRunning {
+				status, _, _ := standing(*d, d.Generation, true)
+				p.say(status)
+			}
 			continue
+		}
+		if strings.HasPrefix(b.Status, "moving") || b.Deployment == nil {
+			continue // a Flower that says no more of a move than that
 		}
 		now := sizeOf(*b.Deployment)
 		switch {
 		case now == out.To && b.Healthy:
+			p.say("running and healthy")
 			out.Deployment, out.Waited = *b.Deployment, true
 			return out, nil
 		case now == out.From:
 			return resized{}, fail("bog_failed", fmt.Sprintf("%s could not move to %s and runs at %s, where it was", d.Bog, out.To, now),
-				fmt.Sprintf("the organization's activity in the panel says why; try again later (`flop bog resize %s`)", d.Bog))
+				fmt.Sprintf("the organization's activity in the panel says why; try again later (`flop bog resize %s --bog %s`)", out.To, d.Bog))
 		}
 	}
+}
+
+// how often a move is asked after
+var movePoll = 3 * time.Second
+
+// movePhase is how far a move has got, as a wait and a status say it
+func movePhase(mv api.BogMoving) string {
+	if mv.Phase == api.MoveStarting {
+		return "its data is copied: starting it on the other side"
+	}
+	return "it is stopped: copying its data"
+}
+
+// stillMoving is what a ctrl-c leaves of a wait for a bog's move to a size
+func stillMoving(bog, size string) string {
+	return fmt.Sprintf("stopped waiting: %s is still moving to %s at Flower", bog, size)
 }
 
 // grown is what `flop bog grow` did
@@ -252,7 +295,7 @@ type grown struct {
 func (g grown) human(w io.Writer) {
 	switch {
 	case !g.Waited:
-		fmt.Fprintf(w, "Growing the data of %s from %d to %d GB; follow with `flop bog status %s`\n", g.Bog, g.FromGB, g.ToGB, g.Bog)
+		fmt.Fprintf(w, "Growing the data of %s from %d to %d GB; follow with `flop bog status --bog %s`\n", g.Bog, g.FromGB, g.ToGB, g.Bog)
 	case g.Deployed:
 		fmt.Fprintf(w, "The data of %s is %d GB, grown while it served\n", g.Bog, g.ToGB)
 	default:
@@ -269,7 +312,7 @@ func Grow(ctx context.Context, o *ui, bog string, sizeGB int, noWait bool, timeo
 		return grown{}, err
 	}
 	if bog == "" || sizeGB == 0 {
-		return grown{}, usage("grow needs a bog and its new size", "flop bog grow <bog> --data 30")
+		return grown{}, usage("grow needs a bog and its new size", "flop bog grow --bog <name> --data 30")
 	}
 	b, err := client.GetBog(ctx, bog)
 	if err != nil {
@@ -299,6 +342,11 @@ func grow(ctx context.Context, o *ui, client *Client, b api.Bog, sizeGB int, noW
 		return out, nil
 	}
 	o.say("Growing the data of %s from %d to %d GB", b.Name, out.FromGB, sizeGB)
+	defer o.waitingFor("ctrl-c stops flop waiting, not the grow",
+		fmt.Sprintf("stopped waiting: the data of %s is still growing to %d GB at Flower", b.Name, sizeGB),
+		fmt.Sprintf("see how it goes with `flop bog status --bog %s`", b.Name))()
+	p := newProgress(o.err)
+	defer p.end()
 	deadline := time.Now().Add(timeout)
 	for {
 		now, err := client.GetBog(ctx, b.Name)
@@ -324,7 +372,7 @@ func grow(ctx context.Context, o *ui, client *Client, b api.Bog, sizeGB int, noW
 		}
 		if time.Now().After(deadline) {
 			return grown{}, fail("timeout", fmt.Sprintf("gave up after %s waiting for the data of %s to grow", timeout, b.Name),
-				fmt.Sprintf("it may still get there: `flop bog status %s`", b.Name))
+				fmt.Sprintf("it may still get there: `flop bog status --bog %s`", b.Name))
 		}
 		select {
 		case <-ctx.Done():

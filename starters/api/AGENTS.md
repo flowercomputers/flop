@@ -13,12 +13,12 @@ curl -s localhost:7877/sum
 cargo test
 
 flop bog deploy           # build it remotely and run it; waits until it is healthy
-flop bog curl bog-starter /add -d '{"amount":2}'
-flop bog curl bog-starter /sum
+flop bog curl /add -d '{"amount":2}'   # this project's bog; --bog <name> calls another
+flop bog curl /sum
 flop docs                 # the rest of flop: keys, logs, sizes, failures
 ```
 
-A deploy uploads this git repository as it is on disk (tracked files, and untracked ones git does not ignore), and builds its `Dockerfile` there. It needs no commit, and no Rust or Docker on this machine.
+A deploy uploads this project as it is on disk, all but what `.dockerignore` leaves out (`.git`, `target`, `data`, `.env*`), and builds its `Dockerfile` there. `.gitignore` is not asked: a file the build needs is uploaded even if git ignores it, and one it must not see goes in `.dockerignore`. It needs no commit, and no Rust or Docker on this machine.
 
 ## Where things go
 
@@ -51,9 +51,9 @@ What is stored outlives the code that stored it, and bog has no migrations yet. 
 | add, remove, reorder or retype a field of a stored row | the rows already stored no longer read as they were written: a row is stored as its fields in order, without names. With a field added, every read of them fails |
 | rename a stored row's type, or rename or remove a source that holds rows | the bog does not start |
 
-A build of the last two kinds fails its deploy (`flop bog deploy` exits 7), and the bog is down until the build before it runs again: deploy the old code, or pick its image from `flop bog builds` and `flop bog rollout bog-starter --image <image>`. `/healthz` reads a row of every source (`check` in `schema.rs`) so that such a build fails instead of serving errors: add each new source there.
+A build of the last two kinds fails its deploy (`flop bog deploy` exits 7), and the bog is down until the build before it runs again: deploy the old code, or pick its image from `flop bog builds` and `flop bog rollout --image <image>`. `/healthz` reads a row of every source (`check` in `schema.rs`) so that such a build fails instead of serving errors: add each new source there.
 
-To change a row's shape, add a new source with a new row type beside the old one, and keep the old one declared. To start the data over: `flop bog undeploy bog-starter`, then `flop bog destroy bog-starter`.
+To change a row's shape, add a new source with a new row type beside the old one, and keep the old one declared. To start the data over: `flop bog undeploy`, then `flop bog destroy`.
 
 ## What the platform gives and asks
 
@@ -62,7 +62,7 @@ To change a row's shape, add a new source with a new row type beside the old one
 - `SIGTERM` means stop: `main.rs` finishes its requests, then checkpoints.
 - What runs is the image the `Dockerfile` builds: this package's binary on Debian 13, and nothing else of this repository. A file the bog reads as it runs is embedded (`include_str!`, `include_bytes!`), or copied into the last stage (`COPY`). A system library is an `apt-get install` line: its headers in the first stage, the library itself in the last. A build whose image is too large fails, and says the limit.
 - Outside `BOG_DATA_DIR` the bog may write (`/tmp`, say), and loses it at every restart. On a box of its own that is 1 GB at most.
-- A bog is private unless it is made public. A private bog's callers need a key (`flop bog keys create bog-starter`): the router refuses a request without one, and takes the key off before the bog sees the request. A public bog takes any request, from anyone, and decides for itself what each caller may do. `--access public` on a bog's first deploy makes it public, and `flop bog access bog-starter public` (or `private`) changes it after. `flop docs` says what a bog is told about its caller.
+- A bog is private unless it is made public. A private bog's callers need a key (`flop bog keys create`): the router refuses a request without one, and takes the key off before the bog sees the request. A public bog takes any request, from anyone, and decides for itself what each caller may do. `--access public` on a bog's first deploy makes it public, and `flop bog access public` (or `private`) changes it after. `flop docs` says what a bog is told about its caller.
 - With no size named it is `sleepy`: it sleeps when idle and wakes on its next request.
 
 ## Not here yet

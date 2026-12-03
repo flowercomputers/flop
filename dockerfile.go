@@ -71,7 +71,8 @@ func WriteDockerfile(packageFlag string) (dockerfiled, error) {
 }
 
 // requireDockerfile refuses a project a build would upload without a
-// Dockerfile at its root: one that is not there, or that git ignores. Before
+// Dockerfile at its root: one that is not there, or, where git chooses what
+// is uploaded (a project with no .dockerignore), one that git ignores. Before
 // anything is asked of spade.
 func requireDockerfile() error {
 	cwd, err := os.Getwd()
@@ -82,8 +83,11 @@ func requireDockerfile() error {
 	if err != nil {
 		return usage(err.Error(), "run flop inside the project's git repository")
 	}
-	out, err := exec.Command("git", "-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "--", dockerfileName).Output()
 	info, statErr := os.Lstat(filepath.Join(root, dockerfileName))
+	if _, err := os.Lstat(filepath.Join(root, dockerignoreName)); err == nil && statErr == nil && info.Mode().IsRegular() {
+		return nil // .dockerignore chooses, and a Dockerfile is always sent
+	}
+	out, err := exec.Command("git", "-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "--", dockerfileName).Output()
 	if err == nil && len(bytes.TrimSpace(out)) > 0 && statErr == nil && info.Mode().IsRegular() {
 		return nil
 	}

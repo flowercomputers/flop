@@ -13,11 +13,11 @@ curl -s localhost:7877/sum
 cargo test
 
 flop bog deploy --access public   # build it remotely and run it; waits until it is healthy, then prints its address
-flop bog curl bog-starter /sum
+flop bog curl /sum                 # this project's bog; --bog <name> calls another
 flop docs                         # the rest of flop: keys, logs, sizes, failures
 ```
 
-A deploy uploads this git repository as it is on disk (tracked files, and untracked ones git does not ignore), and builds its `Dockerfile` there. It needs no commit, and no Rust or Docker on this machine.
+A deploy uploads this project as it is on disk, all but what `.dockerignore` leaves out (`.git`, `target`, `data`, `.env*`), and builds its `Dockerfile` there. `.gitignore` is not asked: a file the build needs is uploaded even if git ignores it, and one it must not see goes in `.dockerignore`. It needs no commit, and no Rust or Docker on this machine.
 
 `--access public` makes a new bog public, which a page needs: see "This bog is public".
 
@@ -50,11 +50,11 @@ These are preliminary: they will change as bog does. Each is shown once in the c
 
 ## This bog is public
 
-A browser cannot send a bog key, and a key written into a page belongs to everyone who loads it. So a bog with a page is public: `flop bog deploy --access public` makes a new one so. One deployed without it answers 401 at its address until `flop bog access bog-starter public`.
+A browser cannot send a bog key, and a key written into a page belongs to everyone who loads it. So a bog with a page is public: `flop bog deploy --access public` makes a new one so. One deployed without it answers 401 at its address until `flop bog access public`.
 
 Public means the router lets every request through: any method, from anyone. As it stands, anyone can add to the sum. What each caller may do is this bog's own to decide, in its handlers:
 
-- The router tells a bog who is calling: `X-Bog-Auth: anonymous`, or `X-Bog-Auth: key` with `X-Bog-Key-Id` for a request sent with one of its keys (`flop bog keys create bog-starter`). Only routers can reach a bog, so these headers can be trusted. A handler that is the owner's alone can require `key`.
+- The router tells a bog who is calling: `X-Bog-Auth: anonymous`, or `X-Bog-Auth: key` with `X-Bog-Key-Id` for a request sent with one of its keys (`flop bog keys create`). Only routers can reach a bog, so these headers can be trusted. A handler that is the owner's alone can require `key`.
 - For people who log in, the bog keeps its own accounts and sessions: cookies, and an `Authorization` header that is not a bog key, reach it untouched.
 
 `flop docs` has the whole of it.
@@ -71,9 +71,9 @@ What is stored outlives the code that stored it, and bog has no migrations yet. 
 | add, remove, reorder or retype a field of a stored row | the rows already stored no longer read as they were written: a row is stored as its fields in order, without names. With a field added, every read of them fails |
 | rename a stored row's type, or rename or remove a source that holds rows | the bog does not start |
 
-A build of the last two kinds fails its deploy (`flop bog deploy` exits 7), and the bog is down until the build before it runs again: deploy the old code, or pick its image from `flop bog builds` and `flop bog rollout bog-starter --image <image>`. `/healthz` reads a row of every source (`check` in `schema.rs`) so that such a build fails instead of serving errors: add each new source there.
+A build of the last two kinds fails its deploy (`flop bog deploy` exits 7), and the bog is down until the build before it runs again: deploy the old code, or pick its image from `flop bog builds` and `flop bog rollout --image <image>`. `/healthz` reads a row of every source (`check` in `schema.rs`) so that such a build fails instead of serving errors: add each new source there.
 
-To change a row's shape, add a new source with a new row type beside the old one, and keep the old one declared. To start the data over: `flop bog undeploy bog-starter`, then `flop bog destroy bog-starter`.
+To change a row's shape, add a new source with a new row type beside the old one, and keep the old one declared. To start the data over: `flop bog undeploy`, then `flop bog destroy`.
 
 ## What the platform gives and asks
 

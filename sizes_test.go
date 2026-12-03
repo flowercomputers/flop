@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -213,7 +214,7 @@ func TestSizesSaysWhatMayBeChosen(t *testing.T) {
 			t.Errorf("line %d: got %q, want %q", i, got, want)
 		}
 	}
-	for _, want := range []string{"flop bog deploy --size small", "flop bog resize <bog> <size>",
+	for _, want := range []string{"flop bog deploy --size small", "flop bog resize <size>",
 		"10 to 1000 GB", "$0.08 per GB", "8 of 64 GB of memory", "20 of 500 GB of data"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q:\n%s", want, out.String())
@@ -269,5 +270,97 @@ func TestStatusShowsASleepingSandboxBogOnFly(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q:\n%s", want, out.String())
 		}
+	}
+}
+
+// A move between sleepy and a box says each phase as it starts, then what
+// its deployment on the other side says, as a deploy's wait does; and
+// `flop bog status` says how far it has got to anyone who looks meanwhile.
+func TestAMoveSaysEachPhase(t *testing.T) {
+	movePoll = time.Millisecond
+	t.Cleanup(func() { movePoll = 3 * time.Second })
+	began := time.Now()
+	sleepy := api.Deployment{ID: "f1", Bog: "search", Tier: api.TierSandbox, Size: "sleepy", Generation: 4, DesiredState: api.DesiredRunning}
+	onBox := api.Deployment{ID: "e1", Bog: "search", Tier: api.TierStandard, Size: "small", Generation: 1, DesiredState: api.DesiredRunning, BoxManaged: true}
+	with := func(d api.Deployment, change func(*api.Deployment)) *api.Deployment { change(&d); return &d }
+	moving := func(phase string) *api.BogMoving {
+		return &api.BogMoving{To: api.TierStandard, Size: "small", Phase: phase, StartedAt: began}
+	}
+	// what Flower says of the bog, each time it is asked
+	answers := []api.Bog{
+		{Name: "search", Status: "moving to EC2", Deployment: &sleepy, Moving: moving(api.MoveCopying)},
+		{Name: "search", Status: "moving to EC2", Deployment: &sleepy, Moving: moving(api.MoveCopying)},
+		// just after the switch, the deployment it left is still the one listed
+		{Name: "search", Status: "moving to EC2", Moving: moving(api.MoveStarting),
+			Deployment: with(sleepy, func(d *api.Deployment) {
+				d.DesiredState, d.Observed = api.DesiredDeleted, &api.Observation{State: api.BogStateStopped, Generation: 4, At: time.Now()}
+			})},
+		{Name: "search", Status: "moving to EC2", Moving: moving(api.MoveStarting),
+			Deployment: with(onBox, func(d *api.Deployment) { d.BoxState = api.BoxLaunching })},
+		{Name: "search", Status: "moving to EC2", Moving: moving(api.MoveStarting),
+			Deployment: with(onBox, func(d *api.Deployment) { d.BoxState, d.PeaterID = api.BoxBooting, "i-new" })},
+		{Name: "search", Status: "moving to EC2", Moving: moving(api.MoveStarting),
+			Deployment: with(onBox, func(d *api.Deployment) {
+				d.BoxState, d.PeaterID, d.Observed = api.BoxReady, "i-new", &api.Observation{State: api.BogStateProvisioning, Generation: 1, At: time.Now()}
+			})},
+		{Name: "search", Status: "running", Healthy: true,
+			Deployment: with(onBox, func(d *api.Deployment) {
+				d.BoxState, d.PeaterID, d.Observed = api.BoxReady, "i-new", &api.Observation{State: api.BogStateRunning, Healthy: true, Generation: 1, At: time.Now()}
+			})},
+	}
+	asked := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/sizes", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(api.SizesResponse{Sizes: []api.Size{
+			{Name: "sleepy", MemoryGB: 2, Tier: api.TierSandbox}, {Name: "small", MemoryGB: 4, Tier: api.TierStandard}}})
+	})
+	mux.HandleFunc("POST /api/v1/deployments/{id}/resize", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		json.NewEncoder(w).Encode(api.MoveResponse{ID: "m1", Bog: "search", To: api.TierStandard, Size: "small"})
+	})
+	mux.HandleFunc("GET /api/v1/bogs/{name}", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(answers[min(asked, len(answers)-1)])
+		asked++
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	client := NewClient(Config{URLs: URLConfig{APIBaseURL: srv.URL}, LocalConfig: LocalConfig{APIKey: "t", OrganizationID: "flower"}})
+
+	o, _, errs := testUI("", false, false)
+	r, err := resize(context.Background(), o, client, sleepy, "small", false, 5*time.Second)
+	if err != nil || !r.Waited || r.From != "sleepy" || r.To != "small" || r.Deployment.ID != "e1" {
+		t.Fatalf("move: %v %+v\n%s", err, r, errs)
+	}
+	want := []string{
+		"Moving search from sleepy to small: the bog is down while its data moves (a few minutes)",
+		"  0:00  it is stopped: copying its data",
+		"  0:00  its data is copied: starting it on the other side",
+		"  0:00  launching its box",
+		"  0:00  box i-new is booting",
+		"  0:00  provisioning",
+		"  0:00  running and healthy",
+	}
+	if got := strings.Split(strings.TrimSpace(errs.String()), "\n"); !slices.Equal(got, want) {
+		t.Fatalf("it said:\n%s\nwant:\n%s", errs, strings.Join(want, "\n"))
+	}
+
+	// a Flower from before this says only that it is moving: the wait says
+	// nothing of phases, and still ends when the bog runs on the other side
+	asked = 0
+	for i := range answers {
+		answers[i].Moving = nil
+	}
+	o, _, errs = testUI("", false, false)
+	if r, err := resize(context.Background(), o, client, sleepy, "small", false, 5*time.Second); err != nil || !r.Waited ||
+		strings.Contains(errs.String(), "copying") || !strings.Contains(errs.String(), "running and healthy") {
+		t.Fatalf("with an older Flower: %v %+v\n%s", err, r, errs)
+	}
+
+	// status, while it moves
+	var out bytes.Buffer
+	bogStatus{Bog: api.Bog{Name: "search", Status: "moving to EC2", Deployment: &sleepy,
+		Moving: &api.BogMoving{To: api.TierStandard, Size: "small", Phase: api.MoveCopying, StartedAt: time.Now().Add(-72 * time.Second)}}}.human(&out)
+	if !strings.Contains(out.String(), "to small, for 1:12 so far; it is stopped: copying its data") {
+		t.Fatalf("status: %s", out.String())
 	}
 }

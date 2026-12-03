@@ -96,7 +96,7 @@ func Stats(ctx context.Context, bog, window string) (bogStats, error) {
 		return bogStats{}, err
 	}
 	if bog == "" {
-		return bogStats{}, usage("stats needs a bog", "flop bog stats <bog> [--window 1h]")
+		return bogStats{}, usage("stats needs a bog", "flop bog stats --bog <name> [--window 1h]")
 	}
 	m, err := client.BogMetrics(ctx, bog, window)
 	if err != nil {
@@ -210,7 +210,26 @@ func (l logLines) human(w io.Writer) {
 // --json, one JSON object per line)
 type logEvent api.LogEvent
 
-func (e logEvent) human(w io.Writer) { fmt.Fprintln(w, logLine(api.LogEvent(e))) }
+func (e logEvent) human(w io.Writer) {
+	fmt.Fprintln(w, paintOf(w).dim(e.Timestamp.Local().Format("15:04:05"))+"  "+e.Message)
+}
+
+// followsLogs is whether `flop bog logs` keeps showing new lines. A person
+// at a terminal is watching, so it does unless told not to; a script, a pipe
+// or --json wants its lines and an end, so it does not unless told to. That
+// way nothing that ran `flop bog logs` and waited for it to finish waits for
+// ever.
+func followsLogs(o *ui, follow, noFollow bool) (bool, error) {
+	switch {
+	case follow && noFollow:
+		return false, usage("--follow and --no-follow say opposite things", "leave one out")
+	case follow:
+		return true, nil
+	case noFollow:
+		return false, nil
+	}
+	return o.outTTY && !o.json, nil
+}
 
 // Logs returns a bog's recent lines; with follow, it streams new ones until
 // interrupted, and returns no result.
@@ -220,7 +239,7 @@ func Logs(ctx context.Context, o *ui, bog, since string, limit int, follow bool)
 		return nil, err
 	}
 	if bog == "" {
-		return nil, usage("logs needs a bog", "flop bog logs <bog> [--since 1h] [--follow]")
+		return nil, usage("logs needs a bog", "flop bog logs --bog <name> [--since 1h] [--follow]")
 	}
 	if follow {
 		return nil, client.FollowLogs(ctx, bog, since, limit, func(e api.LogEvent) { o.event(logEvent(e)) })
@@ -233,8 +252,4 @@ func Logs(ctx context.Context, o *ui, bog, since string, limit int, follow bool)
 		events = []api.LogEvent{}
 	}
 	return logLines{Bog: bog, Events: events}, nil
-}
-
-func logLine(e api.LogEvent) string {
-	return e.Timestamp.Local().Format("15:04:05") + "  " + e.Message
 }

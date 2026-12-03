@@ -46,7 +46,7 @@ type envList struct {
 
 func (l envList) human(out io.Writer) {
 	if len(l.Vars) == 0 {
-		fmt.Fprintf(out, "No variables or secrets. Set them with `flop bog env set %s KEY=value` (variables) or `flop bog env set --secret %s KEY` (secrets).\n", l.Bog, l.Bog)
+		fmt.Fprintf(out, "No variables or secrets. Set them with `flop bog env set KEY=value --bog %s` (variables) or `flop bog env secret KEY --bog %s` (secrets).\n", l.Bog, l.Bog)
 		return
 	}
 	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
@@ -77,7 +77,7 @@ func EnvList(ctx context.Context, bog string) (envList, error) {
 
 func listEnv(ctx context.Context, client *Client, bog string) (envList, error) {
 	if bog == "" {
-		return envList{}, usage("env list needs a bog", "flop bog env list <bog>")
+		return envList{}, usage("env list needs a bog", "flop bog env list --bog <name>")
 	}
 	resp, err := client.ListBogEnv(ctx, bog)
 	if err != nil {
@@ -104,7 +104,7 @@ func (c envChanged) human(w io.Writer) {
 	}
 	switch c.Applies {
 	case "now":
-		fmt.Fprintln(w, "; it restarts with them now.")
+		fmt.Fprintf(w, "; it restarts with them now: follow with `flop bog wait --bog %s`\n", c.Bog)
 	case "next_deploy":
 		fmt.Fprintln(w, "; saved for its next deploy.")
 	default:
@@ -137,13 +137,16 @@ func EnvSet(ctx context.Context, o *ui, bog string, args []string, secret, noRes
 // stay in the shell's history.
 func setEnv(ctx context.Context, client *Client, o *ui, bog string, args []string, secret, noRestart bool) (envChanged, error) {
 	if bog == "" || len(args) == 0 {
-		return envChanged{}, usage("env set needs a bog and what to set", "flop bog env set <bog> KEY=value ..., or flop bog env set --secret <bog> KEY (its value on stdin)")
+		if secret {
+			return envChanged{}, usage("env secret needs the secret's name", "flop bog env secret KEY (its value on stdin)")
+		}
+		return envChanged{}, usage("env set needs what to set", "flop bog env set KEY=value ...; for a secret, flop bog env secret KEY")
 	}
 	vars := map[string]api.EnvValue{}
 	if secret {
 		if len(args) != 1 || strings.Contains(args[0], "=") {
 			return envChanged{}, usage("a secret's value is never given on the command line (your shell would keep it)",
-				fmt.Sprintf("flop bog env set --secret %s KEY, then type or paste it, or pipe it in: `... < file`", bog))
+				fmt.Sprintf("flop bog env secret KEY --bog %s, then type or paste it, or pipe it in: `... < file`", bog))
 		}
 		var value string
 		if o.inIsTTY && o.canAsk {
@@ -156,7 +159,7 @@ func setEnv(ctx context.Context, client *Client, o *ui, bog string, args []strin
 			value = string(raw)
 		} else if o.inIsTTY {
 			return envChanged{}, usage("a secret's value comes on stdin, and flop may not ask for it (--no-input)",
-				fmt.Sprintf("pipe it in: `flop bog env set --secret %s %s < file`", bog, args[0]))
+				fmt.Sprintf("pipe it in: `flop bog env secret %s --bog %s < file`", args[0], bog))
 		} else {
 			raw, err := io.ReadAll(io.LimitReader(o.in, 64<<10))
 			if err != nil {
@@ -169,7 +172,7 @@ func setEnv(ctx context.Context, client *Client, o *ui, bog string, args []strin
 		for _, a := range args {
 			k, v, ok := strings.Cut(a, "=")
 			if !ok {
-				return envChanged{}, usage(fmt.Sprintf("%q: variables are KEY=value", a), "for a secret: flop bog env set --secret <bog> KEY")
+				return envChanged{}, usage(fmt.Sprintf("%q: variables are KEY=value", a), "for a secret: flop bog env secret KEY")
 			}
 			vars[k] = api.EnvValue{Value: v}
 		}
@@ -197,7 +200,7 @@ func EnvUnset(ctx context.Context, bog string, keys []string, noRestart bool) (e
 // unsetEnv removes some; the bog restarts once, with the last
 func unsetEnv(ctx context.Context, client *Client, bog string, keys []string, noRestart bool) (envChanged, error) {
 	if bog == "" || len(keys) == 0 {
-		return envChanged{}, usage("env unset needs a bog and names", "flop bog env unset <bog> KEY ...")
+		return envChanged{}, usage("env unset needs the names to remove", "flop bog env unset KEY ...")
 	}
 	var restarting bool
 	for i, k := range keys {

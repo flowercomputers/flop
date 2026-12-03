@@ -42,7 +42,7 @@ func TestCurlHeldBackSaysToMakeOneKey(t *testing.T) {
 	_, err := curlBog(context.Background(), client, http.DefaultClient, "search", "/", "", "")
 	e := classify(err)
 	if e.Code != "unavailable" || e.exit() != 8 || !strings.Contains(e.Message, "try again in 2 minutes") ||
-		!strings.Contains(e.Hint, "flop bog keys create search") {
+		!strings.Contains(e.Hint, "flop bog keys create --bog search") {
 		t.Fatalf("%+v", e)
 	}
 }

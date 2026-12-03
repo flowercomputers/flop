@@ -35,8 +35,9 @@ func (l bogList) human(w io.Writer) {
 		fmt.Fprintln(w, "No bogs. Deploy one from a project with `flop bog deploy`.")
 		return
 	}
+	p := paintOf(w)
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tSTATUS\tHEALTH\tSIZE\tDATA\tACCESS\tURL")
+	fmt.Fprintf(tw, "NAME\t%s\t%s\tSIZE\tDATA\tACCESS\tURL\n", p.cell("STATUS"), p.cell("HEALTH"))
 	for _, b := range l.Bogs {
 		health, size, data := "-", "-", "-"
 		if d := b.Deployment; d != nil && b.Status != api.BogNotDeployed {
@@ -45,7 +46,7 @@ func (l bogList) human(w io.Writer) {
 		if b.Data != nil {
 			data = fmt.Sprintf("%d GB", b.Data.SizeGB)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", b.Name, b.Status, health, size, data, b.Access, orDash(b.URL))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", b.Name, p.cell(b.Status), p.cell(health), size, data, b.Access, orDash(b.URL))
 	}
 	tw.Flush()
 }

@@ -60,12 +60,15 @@ type commandList struct {
 }
 
 type commandInfo struct {
-	Name    string     `json:"name"` // as typed after flop: "bog deploy"
-	Usage   string     `json:"usage"`
-	Args    string     `json:"args,omitempty"`
-	Changes bool       `json:"changes"` // false: it only reads
-	Example string     `json:"example,omitempty"`
-	Flags   []flagInfo `json:"flags,omitempty"`
+	Name    string `json:"name"` // as typed after flop: "bog deploy"
+	Usage   string `json:"usage"`
+	Args    string `json:"args,omitempty"`
+	Changes bool   `json:"changes"` // false: it only reads
+	// Category is the heading its help lists it under ("Deploy"), where its
+	// group of commands has headings
+	Category string     `json:"category,omitempty"`
+	Example  string     `json:"example,omitempty"`
+	Flags    []flagInfo `json:"flags,omitempty"`
 }
 
 type flagInfo struct {
@@ -101,7 +104,7 @@ func Commands(root *cli.Command) commandList {
 			}
 			name := strings.TrimSpace(prefix + " " + c.Name)
 			if c.Action != nil {
-				info := commandInfo{Name: name, Usage: c.Usage, Args: c.ArgsUsage, Flags: flags(c.Flags)}
+				info := commandInfo{Name: name, Usage: c.Usage, Args: c.ArgsUsage, Category: c.Category, Flags: flags(c.Flags)}
 				if c.Metadata != nil {
 					info.Changes, _ = c.Metadata["changes"].(bool)
 					info.Example, _ = c.Metadata["example"].(string)
@@ -119,6 +122,9 @@ func Commands(root *cli.Command) commandList {
 func flags(fs []cli.Flag) []flagInfo {
 	var out []flagInfo
 	for _, f := range fs {
+		if v, ok := f.(cli.VisibleFlag); ok && !v.IsVisible() {
+			continue // an earlier spelling that still works, unlisted
+		}
 		names := f.Names()
 		fi := flagInfo{Name: names[0], Aliases: names[1:]}
 		if d, ok := f.(cli.DocGenerationFlag); ok {

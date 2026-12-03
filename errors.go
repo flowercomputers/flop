@@ -37,6 +37,26 @@ var exitCodes = map[string]int{
 	"build_failed":     7,
 	"unavailable":      8,
 	"payment_required": 9,
+	"interrupted":      130, // ctrl-c while flop waited (interrupt.go): the status a shell gives a program it ended so
+}
+
+// what each exit status means, in a line: `flop --help` lists them, and the
+// guide's table says more
+var exitMeanings = []struct {
+	status  int
+	meaning string
+}{
+	{0, "it worked"},
+	{1, "it failed, for a reason that is none of these"},
+	{2, "wrong arguments or flags, or Flower refused the input"},
+	{3, "not signed in, a refused or expired token, or a missing scope"},
+	{4, "no such bog, deployment, key or build"},
+	{5, "a conflict: still deployed, already moving, past one of the organization's limits"},
+	{6, "a wait gave up; the bog may still get there"},
+	{7, "the build failed, or the bog could not start or never passed /healthz"},
+	{8, "Flower's API could not be reached, or is holding this caller back; try again"},
+	{9, "the organization cannot pay, or the size asked for needs a card on file"},
+	{130, "ctrl-c while flop waited; what it waited for carries on at Flower"},
 }
 
 func (e *cliError) exit() int {
@@ -78,7 +98,7 @@ func classify(err error) *cliError {
 			}
 		case s == http.StatusNotFound:
 			e.Code = "not_found"
-			e.Hint = "see what there is: `flop bog list`, `flop bog volumes`, `flop bog keys list <bog>`"
+			e.Hint = "see what there is: `flop bog list`, `flop bog volumes`, `flop bog keys list --bog <name>`"
 		case s == http.StatusConflict:
 			e.Code = "conflict"
 		case s == http.StatusPaymentRequired:

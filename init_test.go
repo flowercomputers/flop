@@ -100,7 +100,8 @@ func TestInitWritesAStarterUnderItsName(t *testing.T) {
 				t.Fatalf("git root: %q %v", root, err)
 			}
 			writeFile(t, filepath.Join(made.Dir, "data"), "bog's data")
-			tarball, err := sourceTarball(made.Dir)
+			src, err := sourceTarball(made.Dir)
+			tarball := src.tarball
 			if err != nil {
 				t.Fatal(err)
 			}

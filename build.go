@@ -60,15 +60,19 @@ func buildImage(ctx context.Context, o *ui, client *Client, packageFlag string, 
 		o.say("port %d ($PORT)", port)
 	}
 
-	tarball, err := sourceTarball(root)
+	src, err := sourceTarball(root)
 	if err != nil {
 		return built{}, err
 	}
+	tarball := src.tarball
 	if len(tarball) > api.MaxTarballBytes {
-		return built{}, usage(fmt.Sprintf("the source tarball is %.1f MB, over the %d MB limit", mb(len(tarball)), api.MaxTarballBytes/(1<<20)),
-			"keep build output and large files out of git (.gitignore)")
+		return built{}, tooLarge(src)
 	}
-	o.say("Uploading %.1f MB...", mb(len(tarball)))
+	rule := "there is no .dockerignore, so git chose them"
+	if src.dockerignore {
+		rule = "all but what .dockerignore leaves out"
+	}
+	o.say("Uploading %.1f MB: %d files, %s", mb(len(tarball)), src.files, rule)
 
 	stream, err := client.StartBuild(ctx, StartBuildRequest{
 		Package: pkg,
@@ -99,6 +103,17 @@ func buildImage(ctx context.Context, o *ui, client *Client, packageFlag string, 
 	return built{ID: stream.BuildID, Package: pkg, Version: version, Image: done.Image, Port: port}, nil
 }
 
+// tooLarge refuses an upload over the limit, naming what weighs most in it
+// and where to leave it out
+func tooLarge(src source) error {
+	hint := "leave out what the build does not need with a .dockerignore at the project's root (`flop dockerfile` writes one for a Rust project)"
+	if src.dockerignore {
+		hint = "leave out what the build does not need: add it to .dockerignore"
+	}
+	return usage(fmt.Sprintf("the upload is %.1f MB, over the %d MB limit. It is mostly, before compression: %s",
+		mb(len(src.tarball)), api.MaxTarballBytes/(1<<20), src.largest(3)), hint)
+}
+
 func mb(n int) float64 {
 	return float64(n) / (1 << 20)
 }
@@ -125,6 +140,23 @@ func localPackage(packageFlag string) (string, error) {
 		return "", usage(err.Error(), "pass --package <name>")
 	}
 	return pkg, nil
+}
+
+// projectBog is the bog of the project flop runs in, for a command given no
+// --bog: the [package] name in the Cargo.toml at its git root, as a deploy
+// there names its bog (bogSlug: my_app's bog is my-app)
+func projectBog() (string, error) {
+	cwd, err := os.Getwd()
+	if err == nil {
+		var root string
+		if root, err = gitRoot(cwd); err == nil {
+			var pkg string
+			if pkg, err = cargoPackageName(filepath.Join(root, "Cargo.toml")); err == nil {
+				return bogSlug(pkg), nil
+			}
+		}
+	}
+	return "", usage("no bog named, and no Cargo.toml here to take a name from", "name it with --bog <name>; `flop bog list` lists them")
 }
 
 func cargoPackageName(path string) (string, error) {

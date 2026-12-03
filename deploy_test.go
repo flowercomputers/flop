@@ -34,7 +34,7 @@ func TestWaitingOnASleepingBogSaysHowToWakeIt(t *testing.T) {
 	var said bytes.Buffer
 	_, err := waitForDeployment(context.Background(), client, "d1", 2, time.Now(), time.Millisecond, 20*time.Millisecond, &said)
 	e := classify(err)
-	if e.Code != "timeout" || !strings.Contains(e.Message, "try is asleep at generation 2") || !strings.Contains(e.Hint, "`flop bog curl try /healthz`") ||
+	if e.Code != "timeout" || !strings.Contains(e.Message, "try is asleep at generation 2") || !strings.Contains(e.Hint, "`flop bog curl /healthz --bog try`") ||
 		!strings.Contains(said.String(), "asleep (it wakes on its next request)") {
 		t.Fatalf("%+v\n%s", e, said.String())
 	}

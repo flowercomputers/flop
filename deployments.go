@@ -34,7 +34,7 @@ func DeployTo(ctx context.Context, box, image, name string) (deploymentChange, e
 		return deploymentChange{}, err
 	}
 	if box == "" || image == "" || name == "" {
-		return deploymentChange{}, usage("deploy-to needs a box, an image and a name", "flop bog deploy-to <instance-id> --image <ref> --name <bog>")
+		return deploymentChange{}, usage("deploy-to needs a box, an image and a name", "flop bog deploy-to <instance-id> --image <ref> --bog <name>")
 	}
 	d, err := client.CreateDeployment(ctx, api.CreateDeploymentRequest{Bog: name, ImageRef: image, PeaterID: box})
 	if err != nil {
@@ -109,14 +109,15 @@ func (c deploymentChange) human(w io.Writer) {
 	d := c.Deployment
 	switch c.Action {
 	case "deploy":
-		fmt.Fprintf(w, "Deploying %s (%s) to %s at generation %d; follow with `flop bog wait %s`\n", d.Bog, shortID(d.ID), orDash(d.PeaterID), d.Generation, d.Bog)
+		fmt.Fprintf(w, "Deploying %s (%s) to %s at generation %d; follow with `flop bog wait --bog %s`\n", d.Bog, shortID(d.ID), orDash(d.PeaterID), d.Generation, d.Bog)
 	case "rollout":
-		fmt.Fprintf(w, "Rolling %s (%s) out to generation %d (%s); follow with `flop bog wait %s`\n", d.Bog, shortID(d.ID), d.Generation, imageTag(d.ImageRef), d.Bog)
+		fmt.Fprintf(w, "Rolling %s (%s) out to generation %d (%s); follow with `flop bog wait --bog %s`\n", d.Bog, shortID(d.ID), d.Generation, imageTag(d.ImageRef), d.Bog)
 	case "undeploy":
-		fmt.Fprintf(w, "Undeploying %s (%s) from %s: its box drains and stops it; its data is kept\n", d.Bog, shortID(d.ID), orDash(d.PeaterID))
+		fmt.Fprintf(w, "Undeploying %s (%s) from %s: its box drains and stops it\n"+
+			"Its data is kept, and billed, until it is destroyed (`flop bog destroy --bog %s`); a deploy brings the bog back on it\n", d.Bog, shortID(d.ID), orDash(d.PeaterID), d.Bog)
 	case "rebox":
 		fmt.Fprintf(w, "Moving %s (%s) off %s: Flower launches a new box in the same zone, then the bog drains, its data moves, and the old box is terminated.\n"+
-			"The bog is down from the drain until it runs on the new box; follow with `flop bog wait %s`\n", d.Bog, shortID(d.ID), orDash(d.PeaterID), d.Bog)
+			"The bog is down from the drain until it runs on the new box; follow with `flop bog wait --bog %s`\n", d.Bog, shortID(d.ID), orDash(d.PeaterID), d.Bog)
 	}
 }
 
@@ -126,7 +127,7 @@ func Rollout(ctx context.Context, target, image string) (deploymentChange, error
 		return deploymentChange{}, err
 	}
 	if target == "" || image == "" {
-		return deploymentChange{}, usage("rollout needs a bog and an image", "flop bog rollout <bog> --image <ref>")
+		return deploymentChange{}, usage("rollout needs a bog and an image", "flop bog rollout --bog <name> --image <ref>")
 	}
 	d, err := resolveDeployment(ctx, client, target)
 	if err != nil {
@@ -145,7 +146,7 @@ func Undeploy(ctx context.Context, target string) (deploymentChange, error) {
 		return deploymentChange{}, err
 	}
 	if target == "" {
-		return deploymentChange{}, usage("undeploy needs a bog", "flop bog undeploy <bog>")
+		return deploymentChange{}, usage("undeploy needs a bog", "flop bog undeploy --bog <name>")
 	}
 	d, err := resolveDeployment(ctx, client, target)
 	if err != nil {
@@ -166,7 +167,7 @@ func Rebox(ctx context.Context, target string) (deploymentChange, error) {
 		return deploymentChange{}, err
 	}
 	if target == "" {
-		return deploymentChange{}, usage("rebox needs a bog", "flop bog rebox <bog>")
+		return deploymentChange{}, usage("rebox needs a bog", "flop bog rebox --bog <name>")
 	}
 	d, err := resolveDeployment(ctx, client, target)
 	if err != nil {
@@ -200,7 +201,7 @@ func (d destroyed) human(w io.Writer) {
 // come back, as --confirm or typed at a prompt (only when flop may ask).
 func destroyBogData(ctx context.Context, client *Client, o *ui, bog, confirm string) (destroyed, error) {
 	if bog == "" {
-		return destroyed{}, usage("destroy needs a bog", "flop bog destroy <bog> --confirm <bog>")
+		return destroyed{}, usage("destroy needs a bog", "flop bog destroy --bog <name> --confirm <name>")
 	}
 	// spade refuses too; checking first saves typing the name for nothing
 	list, err := client.ListDeployments(ctx)
@@ -210,7 +211,7 @@ func destroyBogData(ctx context.Context, client *Client, o *ui, bog, confirm str
 	for _, d := range list {
 		if d.Bog == bog {
 			return destroyed{}, fail("conflict", fmt.Sprintf("bog %s is still deployed (%s)", bog, shortID(d.ID)),
-				fmt.Sprintf("run `flop bog undeploy %s` first, and wait for it to go", bog))
+				fmt.Sprintf("run `flop bog undeploy --bog %s` first, and wait for it to go", bog))
 		}
 	}
 	switch {
@@ -219,7 +220,7 @@ func destroyBogData(ctx context.Context, client *Client, o *ui, bog, confirm str
 		return destroyed{}, usage(fmt.Sprintf("--confirm %s does not match the bog %s; nothing was deleted", confirm, bog), "")
 	case !o.canAsk:
 		return destroyed{}, usage("destroying data needs the bog's name typed back; nothing was deleted",
-			fmt.Sprintf("flop bog destroy %s --confirm %s", bog, bog))
+			fmt.Sprintf("flop bog destroy --bog %s --confirm %s", bog, bog))
 	default:
 		fmt.Fprintf(o.err, "This PERMANENTLY deletes the data of bog %s. There is no undo.\nType the bog name to confirm: ", bog)
 		typed, _ := bufio.NewReader(o.in).ReadString('\n')

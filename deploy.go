@@ -55,7 +55,7 @@ type deployed struct {
 
 func (d deployed) human(w io.Writer) {
 	if !d.Waited {
-		fmt.Fprintf(w, "Deploying %s at generation %d; follow with `flop bog wait %s`\n", d.Bog, d.Deployment.Generation, d.Bog)
+		fmt.Fprintf(w, "Deploying %s at generation %d; follow with `flop bog wait --bog %s`\n", d.Bog, d.Deployment.Generation, d.Bog)
 	} else {
 		fmt.Fprintf(w, "%s is running and healthy at generation %d\n", d.Bog, d.Deployment.Generation)
 	}
@@ -67,12 +67,16 @@ func (d deployed) human(w io.Writer) {
 	}
 	switch {
 	case d.Access != d.asked:
-		fmt.Fprintf(w, "%s stays %s: --access is for a new bog. Change this one with `flop bog access %s %s`\n", d.Bog, d.Access, d.Bog, d.asked)
+		fmt.Fprintf(w, "%s stays %s: --access is for a new bog. Change this one with `flop bog access %s --bog %s`\n", d.Bog, d.Access, d.asked, d.Bog)
 	case d.Access == api.AccessPublic:
 		fmt.Fprintf(w, "%s is public: anyone can call it, any method, without a key\n", d.Bog)
 	}
 	if d.URL != "" {
 		fmt.Fprintf(w, "%s\n", d.URL)
+	}
+	if d.Created && d.Waited && d.Access != api.AccessPublic {
+		// a first deploy: how its owner calls it, whoever else may
+		fmt.Fprintf(w, "call it with `flop bog curl /healthz --bog %s`\n", d.Bog)
 	}
 }
 
@@ -104,7 +108,14 @@ func DeployBog(ctx context.Context, o *ui, opts deployOptions) (result, error) {
 			return nil, err
 		}
 	}
+	// Flower builds while flop is connected, and cancels a build flop leaves
+	stopped := "stopped: the build is cancelled, and nothing was deployed"
+	if opts.BuildOnly {
+		stopped = "stopped: the build is cancelled"
+	}
+	building := o.waitingFor("ctrl-c cancels the build", stopped, "a bog that was running still runs what it ran; when ready, run it again")
 	b, err := buildImage(ctx, o, client, opts.Package, port, exposed)
+	building()
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +144,10 @@ func DeployBog(ctx context.Context, o *ui, opts deployOptions) (result, error) {
 	}
 	out := deployed{Bog: d.Bog, Created: created, Build: b, Deployment: d, URL: d.URL, Access: access, asked: api.AccessMode(opts.Access)}
 	if !opts.NoWait {
-		if out.Deployment, err = waitForDeployment(ctx, client, d.ID, d.Generation, started, 2*time.Second, opts.Timeout, o.err); err != nil {
+		waiting := o.waitingFor("ctrl-c stops flop waiting, not the deploy", stillDeploying(d), followWith(d.Bog))
+		out.Deployment, err = waitForDeployment(ctx, client, d.ID, d.Generation, started, 2*time.Second, opts.Timeout, o.err)
+		waiting()
+		if err != nil {
 			return nil, err
 		}
 		out.Waited = true
@@ -188,7 +202,7 @@ func deployImage(ctx context.Context, client *Client, name, box, image string, s
 			continue
 		}
 		if box != "" && box != d.PeaterID {
-			return api.Deployment{}, false, fail("conflict", fmt.Sprintf("%s already runs on %s; --box places only a new deployment", name, d.PeaterID), fmt.Sprintf("leave out --box, or move it with `flop bog rebox %s`", name))
+			return api.Deployment{}, false, fail("conflict", fmt.Sprintf("%s already runs on %s; --box places only a new deployment", name, d.PeaterID), fmt.Sprintf("leave out --box, or move it with `flop bog rebox --bog %s`", name))
 		}
 		updated, err := client.UpdateDeployment(ctx, d.ID, api.UpdateDeploymentRequest{ImageRef: image})
 		if err != nil {
@@ -244,11 +258,16 @@ func deployImageWithAccess(ctx context.Context, client *Client, name, box, image
 		set, err := client.SetBogAccess(ctx, name, api.BogAccess{Mode: want})
 		if err != nil {
 			return api.Deployment{}, false, "", fail("failed", fmt.Sprintf("%s is deploying, but still private: making it public failed: %v", name, err),
-				fmt.Sprintf("run `flop bog access %s public`, then `flop bog wait %s`", name, name))
+				fmt.Sprintf("run `flop bog access public --bog %s`, then `flop bog wait --bog %s`", name, name))
 		}
 		mode = set.Mode
 	}
 	return d, created, mode, nil
+}
+
+// stillDeploying is what a ctrl-c leaves of a wait for d
+func stillDeploying(d api.Deployment) string {
+	return fmt.Sprintf("stopped waiting: %s carries on at Flower, towards generation %d", d.Bog, d.Generation)
 }
 
 // waitForDeployment follows a deployment until its box reports generation gen
@@ -256,7 +275,8 @@ func deployImageWithAccess(ctx context.Context, client *Client, name, box, image
 // this deploy started: an error left over from an earlier attempt is stale.
 func waitForDeployment(ctx context.Context, client *Client, id string, gen int64, since time.Time, interval, timeout time.Duration, out io.Writer) (api.Deployment, error) {
 	deadline := time.Now().Add(timeout)
-	last := ""
+	p := newProgress(out)
+	defer p.end()
 	var unreachableSince time.Time
 	for {
 		list, err := client.ListDeployments(ctx)
@@ -269,8 +289,8 @@ func waitForDeployment(ctx context.Context, client *Client, id string, gen int64
 			}
 			if unreachableSince.IsZero() {
 				unreachableSince = time.Now()
-				fmt.Fprintln(out, "  Flower's API is not answering (restarting?); still following")
-				last = ""
+				p.print("  Flower's API is not answering (restarting?); still following")
+				p.forget()
 			}
 			select {
 			case <-ctx.Done():
@@ -309,57 +329,26 @@ func waitForDeployment(ctx context.Context, client *Client, id string, gen int64
 		switch {
 		case fresh && obs.Error != "":
 			return *d, fail("bog_failed", fmt.Sprintf("the box could not run generation %d: %s", gen, obs.Error),
-				fmt.Sprintf("the box keeps retrying; deploy a fixed build to replace it, and see `flop bog logs %s`", d.Bog))
+				fmt.Sprintf("the box keeps retrying; deploy a fixed build to replace it, and see `flop bog logs --bog %s`", d.Bog))
 		case !moving && fresh && obs.Generation == gen && obs.State == api.BogStateRunning && obs.Healthy:
-			fmt.Fprintf(out, "Running and healthy at generation %d\n", gen)
+			p.print("Running and healthy at generation %d", gen)
 			return *d, nil
 		}
 
-		status := "waiting for the box to report"
-		unhealthy, asleep := false, false
-		switch {
-		case d.BoxState == api.BoxLaunching:
-			status = "launching its box"
-		case d.BoxState == api.BoxBooting:
-			status = fmt.Sprintf("box %s is booting", d.PeaterID)
-		case d.BoxState == api.BoxMoving:
-			status = "moving to its new box"
-		case d.VolumeState == api.VolumePending:
-			status = "waiting for its data volume to attach"
-		case obs == nil:
-		case obs.State == api.BogStateUnknown:
-			status = "the box has gone quiet; waiting"
-		case obs.Generation < gen:
-			status = fmt.Sprintf("box is still on generation %d", obs.Generation)
-		case obs.State == api.BogStateAsleep:
-			// a sandbox bog, idle: spade wakes one for a new generation, so
-			// one that stays asleep is waiting for a request
-			status = "asleep (it wakes on its next request)"
-			asleep = true
-		case fresh && obs.Generation == gen && obs.State == api.BogStateRunning && !obs.Healthy:
-			// the peater calls a bog healthy only once GET /healthz on its
-			// port answers 200; an app serving its check elsewhere never is
-			status = "running, but failing its health check (GET /healthz must answer 200)"
-			unhealthy = true
-		default:
-			status = string(obs.State)
-		}
-		if status != last {
-			fmt.Fprintf(out, "  %s\n", status)
-			last = status
-		}
+		status, unhealthy, asleep := standing(*d, gen, fresh)
+		p.say(status)
 
 		if time.Now().After(deadline) {
 			if unhealthy {
 				return *d, fail("bog_failed", fmt.Sprintf("gave up after %s: generation %d is running but its health check (GET /healthz) never passed", timeout, gen),
-					fmt.Sprintf("a bog must answer 200 at GET /healthz on its port, %d (its PORT); see `flop bog logs %s`", d.Port, d.Bog))
+					fmt.Sprintf("a bog must answer 200 at GET /healthz on its port, %d (its PORT); see `flop bog logs --bog %s`", d.Port, d.Bog))
 			}
 			if asleep {
 				return *d, fail("timeout", fmt.Sprintf("gave up after %s: %s is asleep at generation %d", timeout, d.Bog, gen),
-					fmt.Sprintf("a sleeping bog wakes on its next request: `flop bog curl %s /healthz`, then wait again", d.Bog))
+					fmt.Sprintf("a sleeping bog wakes on its next request: `flop bog curl /healthz --bog %s`, then wait again", d.Bog))
 			}
 			return *d, fail("timeout", fmt.Sprintf("gave up after %s (last: %s)", timeout, status),
-				fmt.Sprintf("it may still get there: `flop bog wait %s`, or see `flop bog status %s`", d.Bog, d.Bog))
+				fmt.Sprintf("it may still get there: `flop bog wait --bog %s`, or see `flop bog status --bog %s`", d.Bog, d.Bog))
 		}
 		select {
 		case <-ctx.Done():
@@ -367,6 +356,44 @@ func waitForDeployment(ctx context.Context, client *Client, id string, gen int64
 		case <-time.After(interval):
 		}
 	}
+}
+
+// standing is what stands between a deployment and serving generation gen,
+// as a wait says it. fresh: its box has reported since the wait began.
+func standing(d api.Deployment, gen int64, fresh bool) (status string, unhealthy, asleep bool) {
+	obs := d.Observed
+	status = "waiting for the box to report"
+	if d.Tier == api.TierSandbox {
+		status = "waiting for it to start" // a sleepy bog has no box of its own
+	}
+	switch {
+	case d.BoxState == api.BoxLaunching:
+		status = "launching its box"
+	case d.BoxState == api.BoxBooting:
+		status = fmt.Sprintf("box %s is booting", d.PeaterID)
+	case d.BoxState == api.BoxMoving:
+		status = "moving to its new box"
+	case d.VolumeState == api.VolumePending:
+		status = "waiting for its data volume to attach"
+	case obs == nil:
+	case obs.State == api.BogStateUnknown:
+		status = "the box has gone quiet; waiting"
+	case obs.Generation < gen:
+		status = fmt.Sprintf("box is still on generation %d", obs.Generation)
+	case obs.State == api.BogStateAsleep:
+		// a sandbox bog, idle: spade wakes one for a new generation, so
+		// one that stays asleep is waiting for a request
+		status = "asleep (it wakes on its next request)"
+		asleep = true
+	case fresh && obs.Generation == gen && obs.State == api.BogStateRunning && !obs.Healthy:
+		// the peater calls a bog healthy only once GET /healthz on its
+		// port answers 200; an app serving its check elsewhere never is
+		status = "running, but failing its health check (GET /healthz must answer 200)"
+		unhealthy = true
+	default:
+		status = string(obs.State)
+	}
+	return status, unhealthy, asleep
 }
 
 // how long flop keeps following a deployment while spade does not answer: a
@@ -406,17 +433,26 @@ type bogStatus struct {
 }
 
 func (b bogStatus) human(w io.Writer) {
-	fmt.Fprintf(w, "%s: %s", b.Name, b.Status)
+	p := paintOf(w)
+	fmt.Fprintf(w, "%s: %s", b.Name, p.health(b.Status))
 	if b.Deployment != nil && b.Status != api.BogNotDeployed {
-		fmt.Fprintf(w, ", %s", deploymentHealth(*b.Deployment))
+		fmt.Fprintf(w, ", %s", p.health(deploymentHealth(*b.Deployment)))
 	}
 	fmt.Fprintln(w)
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	if mv := b.Moving; mv != nil {
+		to := mv.Size
+		if to == "" {
+			to = mv.To
+		}
+		fmt.Fprintf(tw, "moving\tto %s, for %s so far; %s\n", to, clock(time.Since(mv.StartedAt)), movePhase(*mv))
+	}
 	if b.URL != "" {
 		fmt.Fprintf(tw, "url\t%s\n", b.URL)
 	}
 	if d := b.Deployment; d != nil {
-		fmt.Fprintf(tw, "deployment\t%s, generation %s\n", d.ID, deploymentGen(*d))
+		// the last column: what a terminal does not show misaligns nothing
+		fmt.Fprintf(tw, "deployment\t%s, generation %s\n", p.dim(d.ID), deploymentGen(*d))
 		fmt.Fprintf(tw, "image\t%s\n", d.ImageRef)
 		fmt.Fprintf(tw, "box\t%s\n", box(*d))
 		m := sizeOf(*d)
@@ -436,7 +472,7 @@ func (b bogStatus) human(w io.Writer) {
 	tw.Flush()
 	if b.Deployment != nil {
 		for _, e := range deploymentErrors(*b.Deployment) {
-			fmt.Fprintf(w, "\nerror: %s\n", e)
+			fmt.Fprintf(w, "\n%s %s\n", p.red("error:"), e)
 		}
 	}
 	for _, a := range b.Advice {
@@ -462,7 +498,7 @@ func BogStatus(ctx context.Context, bog string) (bogStatus, error) {
 		return bogStatus{}, err
 	}
 	if bog == "" {
-		return bogStatus{}, usage("status needs a bog", "flop bog status <bog>")
+		return bogStatus{}, usage("status needs a bog", "flop bog status --bog <name>")
 	}
 	b, err := client.GetBog(ctx, bog)
 	if err != nil {
@@ -500,7 +536,7 @@ func WaitForBog(ctx context.Context, o *ui, bog string, timeout time.Duration) (
 		return waited{}, err
 	}
 	if bog == "" {
-		return waited{}, usage("wait needs a bog", "flop bog wait <bog>")
+		return waited{}, usage("wait needs a bog", "flop bog wait --bog <name>")
 	}
 	d, err := resolveDeployment(ctx, client, bog)
 	if err != nil {
@@ -510,6 +546,7 @@ func WaitForBog(ctx context.Context, o *ui, bog string, timeout time.Duration) (
 		return waited{}, fail("conflict", fmt.Sprintf("%s is being undeployed, not deployed", bog), "")
 	}
 	// only what the box reported since the deployment last changed counts
+	defer o.waitingFor("ctrl-c stops flop waiting, not the bog", stillDeploying(d), followWith(d.Bog))()
 	d, err = waitForDeployment(ctx, client, d.ID, d.Generation, d.UpdatedAt, 2*time.Second, timeout, o.err)
 	if err != nil {
 		return waited{}, err

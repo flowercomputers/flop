@@ -82,7 +82,7 @@ func Copies(ctx context.Context, bog string) (copyList, error) {
 		return copyList{}, err
 	}
 	if bog == "" {
-		return copyList{}, usage("copies needs a bog", "flop bog copies <bog>")
+		return copyList{}, usage("copies needs a bog", "flop bog copies --bog <name>")
 	}
 	list, err := client.ListBogCopies(ctx, bog)
 	if err != nil {
@@ -112,7 +112,7 @@ func (l copyList) human(out io.Writer) {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", c.ID, ago(c.TakenAt), state, size)
 	}
 	tw.Flush()
-	fmt.Fprintf(out, "\nStart it from one that is done: `flop bog undeploy %s`, `flop bog restore %s --snapshot <copy>`, then deploy.\n", l.Bog, l.Bog)
+	fmt.Fprintf(out, "\nStart it from one that is done: `flop bog undeploy --bog %s`, `flop bog restore --bog %s --snapshot <copy>`, then deploy.\n", l.Bog, l.Bog)
 }
 
 // restored is a restore asked for: the bog starts from the snapshot at its
@@ -141,7 +141,7 @@ func Restore(ctx context.Context, bog, snapshotID string) (restored, error) {
 		return restored{}, err
 	}
 	if bog == "" || snapshotID == "" {
-		return restored{}, usage("restore needs a bog and a snapshot", "flop bog restore <bog> --snapshot <snap-id>")
+		return restored{}, usage("restore needs a bog and a snapshot", "flop bog restore --bog <name> --snapshot <snap-id>")
 	}
 	out, err := client.RestoreBogData(ctx, bog, snapshotID)
 	if err != nil {

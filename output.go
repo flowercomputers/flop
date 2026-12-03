@@ -29,6 +29,8 @@ type ui struct {
 	err     io.Writer // everything else
 	in      io.Reader
 	tty     bool // stdout is a terminal: spinners and badges
+	outTTY  bool // stdout is a terminal, whatever may be drawn on it: a person reads the result
+	errTTY  bool // stderr is a terminal: a person is watching what flop narrates
 	canAsk  bool // stdin is a terminal and --no-input is off
 	inIsTTY bool
 }
@@ -41,8 +43,12 @@ func newUI(cmd *cli.Command) *ui {
 		err:     os.Stderr,
 		in:      os.Stdin,
 		inIsTTY: stdin,
+		errTTY:  term.IsTerminal(int(os.Stderr.Fd())),
+		outTTY:  term.IsTerminal(int(os.Stdout.Fd())),
 	}
-	o.tty = !o.json && term.IsTerminal(int(os.Stdout.Fd())) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
+	o.tty = takesColour(o.outTTY, o.json)
+	// each stream takes colour on its own account (style.go)
+	o.out, o.err = coloured(os.Stdout, o.json), coloured(os.Stderr, o.json)
 	o.canAsk = stdin && !cmd.Bool("no-input") && os.Getenv("FLOP_NO_INPUT") == ""
 	return o
 }
@@ -102,9 +108,10 @@ func printError(w io.Writer, asJSON bool, e *cliError) {
 		json.NewEncoder(w).Encode(map[string]*cliError{"error": e})
 		return
 	}
-	fmt.Fprintf(w, "error: %s\n", e.Message)
+	p := paintOf(w)
+	fmt.Fprintf(w, "%s %s\n", p.red("error:"), e.Message)
 	if e.Hint != "" {
-		fmt.Fprintf(w, "hint: %s\n", e.Hint)
+		fmt.Fprintf(w, "%s %s\n", p.dim("hint:"), e.Hint)
 	}
 }
 

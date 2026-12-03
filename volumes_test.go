@@ -14,7 +14,7 @@ func TestCopiesTable(t *testing.T) {
 		{ID: "20261119T040000Z", State: "done", TakenAt: time.Now().Add(-3 * time.Hour), SizeBytes: 5 << 20},
 		{ID: "20261118T040000Z", State: "failed", TakenAt: time.Now().Add(-27 * time.Hour), Error: "the helper exited 1"},
 	}}.human(&out)
-	for _, want := range []string{"20261119T040000Z", "3h ago", "done", "5.0 MB", "failed: the helper exited 1", "flop bog restore try --snapshot <copy>"} {
+	for _, want := range []string{"20261119T040000Z", "3h ago", "done", "5.0 MB", "failed: the helper exited 1", "flop bog restore --bog try --snapshot <copy>"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("table lacks %q:\n%s", want, out.String())
 		}

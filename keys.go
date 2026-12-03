@@ -66,7 +66,7 @@ func KeysCreate(ctx context.Context, bog, name, expires string) (keyCreated, err
 		return keyCreated{}, err
 	}
 	if bog == "" {
-		return keyCreated{}, usage("keys create needs a bog", "flop bog keys create <bog> [--name NAME] [--expires 720h]")
+		return keyCreated{}, usage("keys create needs a bog", "flop bog keys create --bog <name> [--name NAME] [--expires 720h]")
 	}
 	out, err := client.CreateBogKey(ctx, bog, api.CreateBogKeyRequest{Name: name, ExpiresIn: expires})
 	if err != nil {
@@ -88,7 +88,7 @@ func KeysList(ctx context.Context, bog string) (keyList, error) {
 		return keyList{}, err
 	}
 	if bog == "" {
-		return keyList{}, usage("keys list needs a bog", "flop bog keys list <bog>")
+		return keyList{}, usage("keys list needs a bog", "flop bog keys list --bog <name>")
 	}
 	keys, err := client.ListBogKeys(ctx, bog)
 	if err != nil {
@@ -99,7 +99,7 @@ func KeysList(ctx context.Context, bog string) (keyList, error) {
 
 func (l keyList) human(out io.Writer) {
 	if len(l.Keys) == 0 {
-		fmt.Fprintf(out, "No keys. Make one with `flop bog keys create %s`.\n", l.Bog)
+		fmt.Fprintf(out, "No keys. Make one with `flop bog keys create --bog %s`.\n", l.Bog)
 		return
 	}
 	now := l.now
@@ -141,7 +141,7 @@ func KeysRevoke(ctx context.Context, bog, id string) (keyRevoked, error) {
 		return keyRevoked{}, err
 	}
 	if bog == "" || id == "" {
-		return keyRevoked{}, usage("keys revoke needs a bog and a key id", "flop bog keys revoke <bog> <key-id> (see `flop bog keys list <bog>`)")
+		return keyRevoked{}, usage("keys revoke needs a key's id", "flop bog keys revoke <key-id> (see `flop bog keys list`)")
 	}
 	if err := client.RevokeBogKey(ctx, bog, id); err != nil {
 		return keyRevoked{}, fmt.Errorf("revoke: %w", err)
@@ -170,7 +170,7 @@ func Access(ctx context.Context, bog, mode string) (bogAccess, error) {
 		return bogAccess{}, err
 	}
 	if bog == "" || (mode != "" && mode != string(api.AccessPrivate) && mode != string(api.AccessPublic)) {
-		return bogAccess{}, usage("access needs a bog, and optionally private or public", "flop bog access <bog> [private|public]")
+		return bogAccess{}, usage("access needs a bog, and optionally private or public", "flop bog access [private|public] --bog <name>")
 	}
 	var got api.BogAccess
 	if mode == "" {
@@ -204,7 +204,7 @@ func Curl(ctx context.Context, o *ui, bog, path, method, data string) (curled, e
 		return curled{}, err
 	}
 	if bog == "" {
-		return curled{}, usage("curl needs a bog", "flop bog curl <bog> [path] [-X METHOD] [-d DATA]")
+		return curled{}, usage("curl needs a bog", "flop bog curl [/path] [-X METHOD] [-d DATA] --bog <name>")
 	}
 	c, err := curlBog(ctx, client, http.DefaultClient, bog, path, method, data)
 	if err == nil && c.Status >= 300 {
@@ -227,7 +227,7 @@ func curlBog(ctx context.Context, client *Client, web *http.Client, bog, path, m
 	if errors.As(err, &apiErr) && apiErr.Status == http.StatusTooManyRequests {
 		// every curl makes a key, and spade limits how many one caller makes
 		return curled{}, &cliError{Code: "unavailable", Status: apiErr.Status, Message: "make a temporary key: " + apiErr.Error(),
-			Hint: fmt.Sprintf("each curl makes a key, and Flower limits how many are made in an hour: wait, or make one key (`flop bog keys create %s`) and call the bog with it", bog)}
+			Hint: fmt.Sprintf("each curl makes a key, and Flower limits how many are made in an hour: wait, or make one key (`flop bog keys create --bog %s`) and call the bog with it", bog)}
 	}
 	if err != nil {
 		return curled{}, fmt.Errorf("make a temporary key: %w", err)
@@ -257,7 +257,7 @@ func curlBog(ctx context.Context, client *Client, web *http.Client, bog, path, m
 			req.Header.Set("Content-Type", "application/json")
 		}
 		if resp, err = web.Do(req); err != nil {
-			return curled{}, fail("unavailable", fmt.Sprintf("calling %s: %v", bog, err), fmt.Sprintf("see `flop bog status %s`", bog))
+			return curled{}, fail("unavailable", fmt.Sprintf("calling %s: %v", bog, err), fmt.Sprintf("see `flop bog status --bog %s`", bog))
 		}
 		if !routerRefusedKey(resp) || time.Since(made) > curlKeyWait {
 			break
