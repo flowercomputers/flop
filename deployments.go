@@ -98,10 +98,10 @@ func deploymentErrors(d api.Deployment) []string {
 	return out
 }
 
-// deploymentChange is what rollout, undeploy, rebox and deploy-to did: the
-// deployment as spade has it now
+// deploymentChange is what rollout, restart, undeploy, rebox and deploy-to
+// did: the deployment as spade has it now
 type deploymentChange struct {
-	Action     string         `json:"action"` // deploy, rollout, undeploy or rebox
+	Action     string         `json:"action"` // deploy, rollout, restart, undeploy or rebox
 	Deployment api.Deployment `json:"deployment"`
 }
 
@@ -112,6 +112,8 @@ func (c deploymentChange) human(w io.Writer) {
 		fmt.Fprintf(w, "Deploying %s (%s) to %s at generation %d; follow with `flop bog wait --bog %s`\n", d.Bog, shortID(d.ID), orDash(d.PeaterID), d.Generation, d.Bog)
 	case "rollout":
 		fmt.Fprintf(w, "Rolling %s (%s) out to generation %d (%s); follow with `flop bog wait --bog %s`\n", d.Bog, shortID(d.ID), d.Generation, imageTag(d.ImageRef), d.Bog)
+	case "restart":
+		fmt.Fprintf(w, "Restarting %s (%s) as generation %d of the image it has (%s): it stops, then starts with its saved variables and secrets; follow with `flop bog wait --bog %s`\n", d.Bog, shortID(d.ID), d.Generation, imageTag(d.ImageRef), d.Bog)
 	case "undeploy":
 		fmt.Fprintf(w, "Undeploying %s (%s) from %s: its box drains and stops it\n"+
 			"Its data is kept, and billed, until it is destroyed (`flop bog destroy --bog %s`); a deploy brings the bog back on it\n", d.Bog, shortID(d.ID), orDash(d.PeaterID), d.Bog)
@@ -138,6 +140,27 @@ func Rollout(ctx context.Context, target, image string) (deploymentChange, error
 		return deploymentChange{}, fmt.Errorf("rollout: %w", err)
 	}
 	return deploymentChange{Action: "rollout", Deployment: updated}, nil
+}
+
+// Restart stops a bog and starts it again on the image it has: no build, and
+// the variables and secrets saved for it, those set with --no-restart too
+func Restart(ctx context.Context, target string) (deploymentChange, error) {
+	client, err := loggedInClient()
+	if err != nil {
+		return deploymentChange{}, err
+	}
+	if target == "" {
+		return deploymentChange{}, usage("restart needs a bog", "flop bog restart --bog <name>")
+	}
+	d, err := resolveDeployment(ctx, client, target)
+	if err != nil {
+		return deploymentChange{}, err
+	}
+	updated, err := client.UpdateDeployment(ctx, d.ID, api.UpdateDeploymentRequest{Restart: true})
+	if err != nil {
+		return deploymentChange{}, fmt.Errorf("restart: %w", err)
+	}
+	return deploymentChange{Action: "restart", Deployment: updated}, nil
 }
 
 func Undeploy(ctx context.Context, target string) (deploymentChange, error) {

@@ -132,6 +132,9 @@ type UpdateDeploymentRequest struct {
 	// Port, as on a create. None named: the port of the image's build, or
 	// the one the bog has
 	Port int `json:"port,omitempty"`
+	// Restart, with no image: a new generation of the image and port it
+	// has, so the bog stops and starts again
+	Restart bool `json:"restart,omitempty"`
 }
 
 // VolumeState tracks a deployment's data volume; empty when volumes are not

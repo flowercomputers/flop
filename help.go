@@ -40,7 +40,7 @@ var bogHeadings = []struct {
 	title    string
 	commands []string
 }{
-	{"Deploy", []string{"deploy", "build", "rollout", "deploy-to", "wait", "undeploy"}},
+	{"Deploy", []string{"deploy", "build", "rollout", "restart", "deploy-to", "wait", "undeploy"}},
 	{"Look", []string{"list", "status", "logs", "stats", "curl", "deployments", "builds"}},
 	{"Size and data", []string{"resize", "grow", "rebox", "volumes", "copies", "restore", "destroy"}},
 	{"Access and environment", []string{"access", "keys", "env"}},

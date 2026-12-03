@@ -91,7 +91,8 @@ type envChanged struct {
 	Bog     string   `json:"bog"`
 	Set     []string `json:"set,omitempty"`     // names set
 	Removed []string `json:"removed,omitempty"` // names removed
-	// Applies: "now" (the bog restarts with it), "next_deploy" (--no-restart)
+	// Applies: "now" (the bog restarts with it), "next_deploy" (--no-restart:
+	// its next deploy or restart)
 	// or "when_deployed" (nothing runs it now)
 	Applies string `json:"applies"`
 }
@@ -106,7 +107,7 @@ func (c envChanged) human(w io.Writer) {
 	case "now":
 		fmt.Fprintf(w, "; it restarts with them now: follow with `flop bog wait --bog %s`\n", c.Bog)
 	case "next_deploy":
-		fmt.Fprintln(w, "; saved for its next deploy.")
+		fmt.Fprintf(w, "; saved for its next deploy, or `flop bog restart --bog %s`\n", c.Bog)
 	default:
 		fmt.Fprintln(w, "; it starts with them when deployed.")
 	}

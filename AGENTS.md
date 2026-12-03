@@ -10,7 +10,7 @@ flop deploys and runs bogs on Flower Computer. Everything a person does with it,
   |---|---|
   | `bog:read` | every command that only reads, and what the others look up first |
   | `bog:create` | `deploy` (its build, and a new bog), `build`, `keys create`, `curl`, `rebox`, `resize`, `restore` |
-  | `bog:update` | `deploy` of a bog already deployed (a rollout), `rollout`, `env set`, `env secret`, `access`, `grow` |
+  | `bog:update` | `deploy` of a bog already deployed (a rollout), `rollout`, `restart`, `env set`, `env secret`, `access`, `grow` |
   | `bog:delete` | `undeploy`, `keys revoke`, `env unset`, `destroy`; `curl` revokes its key with it |
 
   ```
@@ -114,6 +114,10 @@ flop bog status --json                         # deployment errors are in .deplo
 flop bog env set FEATURE_X=on --json
 printf %s "$TOKEN" | flop bog env secret API_TOKEN --json
 
+# stop it and start it again on the image it has: no build, and whatever is saved for it (--no-restart changes too)
+flop bog restart --json                         # returns at once; .deployment.generation is the one to wait for
+flop bog wait --json                            # down until it has started: a restart is for a bog that hangs or gave up, not a way to deploy
+
 # roll back: deploy an earlier build's image
 flop bog builds --json                          # pick an earlier .builds[].image_ref
 flop bog rollout --image <image> --json
@@ -140,7 +144,7 @@ flop bog restore --snapshot <copy id> --json
 flop bog status --json                          # deploy it once .data.pending is no longer "restore"
 ```
 
-`--bog` takes a bog's name; for `rollout`, `rebox`, `undeploy`, `resize` and `wait` it also takes a deployment id, or the start of one.
+`--bog` takes a bog's name; for `rollout`, `restart`, `rebox`, `undeploy`, `resize` and `wait` it also takes a deployment id, or the start of one.
 
 ## What a deploy builds
 
@@ -185,7 +189,7 @@ The router checks keys; the bog decides what each caller may do. A key is only a
 - `X-Bog-Auth: key` and `X-Bog-Key-Id: <id>` for a request with a key (the key itself is removed), or `X-Bog-Auth: anonymous`;
 - on a public bog, any `Authorization` that isn't a bog key (`bog_…`), untouched: the bog's own login scheme.
 
-Only routers can reach a bog, so these headers can be trusted; any a client sends are dropped. Routers also limit how fast one bog, and one key, is called: past that they answer 429 with `Retry-After`, and the bog never sees the request. Even a private bog gets anonymous `OPTIONS` preflights: answer CORS on `OPTIONS` and do no other work there. The router drops `Domain` from `Set-Cookie` headers so a bog's cookies stay on its hostname, but it can't stop a page's JavaScript setting `document.cookie` for all of `bog.run`.
+Only routers can reach a bog, so these headers can be trusted; any a client sends are dropped. Routers also limit how fast one bog is called, far above ordinary use: past that they answer 429 with `Retry-After`, and the bog never sees the request. Even a private bog gets anonymous `OPTIONS` preflights: answer CORS on `OPTIONS` and do no other work there. The router drops `Domain` from `Set-Cookie` headers so a bog's cookies stay on its hostname, but it can't stop a page's JavaScript setting `document.cookie` for all of `bog.run`.
 
 ## What each command does
 

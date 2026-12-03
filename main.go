@@ -190,6 +190,15 @@ func newApp() *cli.Command {
 						}),
 					},
 					{
+						Name:     "restart",
+						Usage:    "stop a bog and start it again on the image it has, with its saved variables and secrets (no build; the bog is down until it has started)",
+						Metadata: changes("flop bog restart --bog search-server"),
+						Flags:    []cli.Flag{bogFlag()},
+						Action: onBog(func(ctx context.Context, cmd *cli.Command, o *ui, bog string) (result, error) {
+							return of(Restart(ctx, bog))
+						}),
+					},
+					{
 						Name:     "rebox",
 						Usage:    "move a bog to a fresh box Flower launches, e.g. for a new image (the bog is down while it moves)",
 						Metadata: changes("flop bog rebox --bog search-server"),
@@ -294,7 +303,7 @@ func newApp() *cli.Command {
 								Flags: []cli.Flag{
 									bogFlag(),
 									&cli.BoolFlag{Name: "secret", Hidden: true}, // `env secret`, as it was spelled
-									&cli.BoolFlag{Name: "no-restart", Usage: "save for the bog's next deploy instead of restarting it now"},
+									&cli.BoolFlag{Name: "no-restart", Usage: "save for the bog's next deploy or restart instead of restarting it now"},
 								},
 								Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
 									args := cmd.Args().Slice()
@@ -324,7 +333,7 @@ func newApp() *cli.Command {
 								Metadata:  changes("printf %s \"$TOKEN\" | flop bog env secret API_TOKEN --bog search-server"),
 								Flags: []cli.Flag{
 									bogFlag(),
-									&cli.BoolFlag{Name: "no-restart", Usage: "save for the bog's next deploy instead of restarting it now"},
+									&cli.BoolFlag{Name: "no-restart", Usage: "save for the bog's next deploy or restart instead of restarting it now"},
 								},
 								Action: onBog(func(ctx context.Context, cmd *cli.Command, o *ui, bog string) (result, error) {
 									return of(EnvSet(ctx, o, bog, cmd.Args().Slice(), true, cmd.Bool("no-restart")))
@@ -337,7 +346,7 @@ func newApp() *cli.Command {
 								Metadata:  changes("flop bog env unset OLD_FLAG --bog search-server"),
 								Flags: []cli.Flag{
 									bogFlag(),
-									&cli.BoolFlag{Name: "no-restart", Usage: "save for the bog's next deploy instead of restarting it now"},
+									&cli.BoolFlag{Name: "no-restart", Usage: "save for the bog's next deploy or restart instead of restarting it now"},
 								},
 								Action: command(func(ctx context.Context, cmd *cli.Command, o *ui) (result, error) {
 									// every argument is a key: a bog named the old way, first, is
