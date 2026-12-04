@@ -107,7 +107,10 @@ flop bog status --bog <bog> --json
 flop bog curl /search -d '{"q":"bogs"}' --json   # {"status":200,"body":...}; the path starts with /
 
 # why is it failing?
-flop bog logs --since 15m --json
+flop bog logs --since 15m --json               # .events[]: .timestamp, .message; the last 200 lines of the window, oldest first
+flop bog logs --since 2d --limit 1000 --json   # 1000 lines at most (more is refused: exit 2, `invalid`); lines are kept 7 days
+flop bog logs --since 2d --limit 1000 --until <.events[0].timestamp> --json   # the 1000 before those; lines of that very millisecond come again
+flop bog logs --since 2026-12-04T10:00:00Z --until 2026-12-04T10:05:00Z --json   # --since and --until take a timestamp, or how long ago (15m, 6h, 2d)
 flop bog status --json                         # deployment errors are in .deployment
 
 # configuration: a variable, then a secret from stdin

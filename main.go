@@ -424,13 +424,14 @@ func newApp() *cli.Command {
 						Metadata: reads("flop bog logs --bog search-server --since 15m --json"),
 						Flags: []cli.Flag{
 							bogFlag(),
-							&cli.StringFlag{Name: "since", Value: "1h", Usage: "how far back, like 15m, 6h or 2d"},
-							&cli.IntFlag{Name: "limit", Value: 200, Usage: "at most this many recent lines"},
+							&cli.StringFlag{Name: "since", Value: "1h", Usage: "from when: how long ago, like 15m, 6h or 2d, or a timestamp like 2026-12-04T10:15:00Z (lines are kept 7 days)"},
+							&cli.StringFlag{Name: "until", Usage: "up to when, as --since takes it (default: now). With the first line's timestamp from --json, the lines before those already read"},
+							&cli.IntFlag{Name: "limit", Value: 200, Usage: "at most this many lines, the last of the window (1000 at most; --until reads the ones before)"},
 							&cli.BoolFlag{Name: "follow", Aliases: []string{"f"}, Usage: "keep printing new lines: what it does at a terminal anyway"},
 							&cli.BoolFlag{Name: "no-follow", Usage: "print the recent lines and stop: what it does anyway in a script, into a pipe, or with --json"},
 						},
 						Action: onBog(func(ctx context.Context, cmd *cli.Command, o *ui, bog string) (result, error) {
-							follow, err := followsLogs(o, cmd.Bool("follow"), cmd.Bool("no-follow"))
+							follow, err := followsLogs(o, cmd.Bool("follow"), cmd.Bool("no-follow"), cmd.String("until") != "")
 							if err != nil {
 								return nil, err
 							}
@@ -438,7 +439,7 @@ func newApp() *cli.Command {
 								// it used to stop here: say that it will not, and how to make it
 								o.say("following %s's log: ctrl-c stops (--no-follow prints the recent lines and stops)", bog)
 							}
-							return Logs(ctx, o, bog, cmd.String("since"), cmd.Int("limit"), follow)
+							return Logs(ctx, o, bog, cmd.String("since"), cmd.String("until"), cmd.Int("limit"), follow)
 						}),
 					},
 					{

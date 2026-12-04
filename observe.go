@@ -26,15 +26,17 @@ func (c *Client) BogMetrics(ctx context.Context, bog, window string) (api.BogMet
 	return out, err
 }
 
-func (c *Client) BogLogs(ctx context.Context, bog, since string, limit int) ([]api.LogEvent, error) {
+// BogLogs is the last limit lines of a bog from since to until (now, if
+// empty), oldest first
+func (c *Client) BogLogs(ctx context.Context, bog, since, until string, limit int) ([]api.LogEvent, error) {
 	var out api.BogLogs
-	err := c.doJSON(ctx, http.MethodGet, "/api/v1/bogs/"+url.PathEscape(bog)+"/logs?"+logQuery(since, limit, false), nil, &out)
+	err := c.doJSON(ctx, http.MethodGet, "/api/v1/bogs/"+url.PathEscape(bog)+"/logs?"+logQuery(since, until, limit, false), nil, &out)
 	return out.Events, err
 }
 
 // FollowLogs streams a bog's recent lines, then new ones, until ctx ends.
 func (c *Client) FollowLogs(ctx context.Context, bog, since string, limit int, each func(api.LogEvent)) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/v1/bogs/"+url.PathEscape(bog)+"/logs?"+logQuery(since, limit, true), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/v1/bogs/"+url.PathEscape(bog)+"/logs?"+logQuery(since, "", limit, true), nil)
 	if err != nil {
 		return err
 	}
@@ -68,10 +70,13 @@ func (c *Client) FollowLogs(ctx context.Context, bog, since string, limit int, e
 	return sc.Err()
 }
 
-func logQuery(since string, limit int, follow bool) string {
+func logQuery(since, until string, limit int, follow bool) string {
 	q := url.Values{}
 	if since != "" {
 		q.Set("since", since)
+	}
+	if until != "" {
+		q.Set("until", until)
 	}
 	if limit > 0 {
 		q.Set("limit", fmt.Sprint(limit))
@@ -218,11 +223,16 @@ func (e logEvent) human(w io.Writer) {
 // at a terminal is watching, so it does unless told not to; a script, a pipe
 // or --json wants its lines and an end, so it does not unless told to. That
 // way nothing that ran `flop bog logs` and waited for it to finish waits for
-// ever.
-func followsLogs(o *ui, follow, noFollow bool) (bool, error) {
+// ever. With --until it is the lines up to then that are asked for, which
+// have an end.
+func followsLogs(o *ui, follow, noFollow, until bool) (bool, error) {
 	switch {
 	case follow && noFollow:
 		return false, usage("--follow and --no-follow say opposite things", "leave one out")
+	case follow && until:
+		return false, usage("--follow shows lines as they come, so it takes no --until", "leave one out")
+	case until:
+		return false, nil
 	case follow:
 		return true, nil
 	case noFollow:
@@ -231,20 +241,20 @@ func followsLogs(o *ui, follow, noFollow bool) (bool, error) {
 	return o.outTTY && !o.json, nil
 }
 
-// Logs returns a bog's recent lines; with follow, it streams new ones until
-// interrupted, and returns no result.
-func Logs(ctx context.Context, o *ui, bog, since string, limit int, follow bool) (result, error) {
+// Logs returns a bog's recent lines, or its last before until; with follow,
+// it streams new ones until interrupted, and returns no result.
+func Logs(ctx context.Context, o *ui, bog, since, until string, limit int, follow bool) (result, error) {
 	client, err := loggedInClient()
 	if err != nil {
 		return nil, err
 	}
 	if bog == "" {
-		return nil, usage("logs needs a bog", "flop bog logs --bog <name> [--since 1h] [--follow]")
+		return nil, usage("logs needs a bog", "flop bog logs --bog <name> [--since 1h] [--until 30m] [--follow]")
 	}
 	if follow {
 		return nil, client.FollowLogs(ctx, bog, since, limit, func(e api.LogEvent) { o.event(logEvent(e)) })
 	}
-	events, err := client.BogLogs(ctx, bog, since, limit)
+	events, err := client.BogLogs(ctx, bog, since, until, limit)
 	if err != nil {
 		return nil, fmt.Errorf("logs: %w", err)
 	}

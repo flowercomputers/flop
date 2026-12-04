@@ -61,13 +61,20 @@ func TestLogsFollowAtATerminalOnly(t *testing.T) {
 		{terminal: false, noFollow: true, want: false},
 		{terminal: false, json: true, want: false},
 	} {
-		got, err := followsLogs(&ui{outTTY: c.terminal, json: c.json}, c.follow, c.noFollow)
+		got, err := followsLogs(&ui{outTTY: c.terminal, json: c.json}, c.follow, c.noFollow, false)
 		if err != nil || got != c.want {
 			t.Errorf("%+v: follows %v (%v)", c, got, err)
 		}
 	}
-	if _, err := followsLogs(&ui{outTTY: true}, true, true); classify(err).Code != "usage" {
+	if _, err := followsLogs(&ui{outTTY: true}, true, true, false); classify(err).Code != "usage" {
 		t.Fatalf("both flags: %v", err)
+	}
+	// lines up to a time have an end, at a terminal too
+	if got, err := followsLogs(&ui{outTTY: true}, false, false, true); err != nil || got {
+		t.Fatalf("--until at a terminal: follows %v (%v)", got, err)
+	}
+	if _, err := followsLogs(&ui{outTTY: true}, true, false, true); classify(err).Code != "usage" {
+		t.Fatalf("--follow with --until: %v", err)
 	}
 }
 
