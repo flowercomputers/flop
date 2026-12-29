@@ -4,7 +4,7 @@
 //! date by every commit, so no handler computes them. Rules live here too, so
 //! no handler can forget one.
 
-use bog::schema::*;
+use bogkit::{Codec, Declare, Events, Schema, ValueView};
 
 /// A stored row. Its fields are its format on disk: adding, removing or
 /// retyping one breaks reading what is already stored (AGENTS.md, "Changing
@@ -35,7 +35,7 @@ impl Declare for App {
 /// Reads one row of every source. `GET /healthz` answers with it, so a build
 /// whose rows no longer read as what is stored fails its deploy instead of
 /// serving errors. Add each new source here.
-pub fn check(r: &AppRead<'_>) -> bog::Result<()> {
+pub fn check(r: &AppRead<'_>) -> bogkit::Result<()> {
     r.additions.iter().next().transpose()?;
     Ok(())
 }

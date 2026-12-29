@@ -1,6 +1,6 @@
 # bog-starter
 
-A bog: a Rust server that keeps its data with [bog](https://github.com/flowercomputers/bog), run on Flower Computer with [flop](https://github.com/flowercomputers/flop). This file is for whoever changes it next, a person or an agent.
+A bog: a Rust server that keeps its data with [bogkit](https://github.com/flowercomputers/bogkit), run on Flower Computer with [flop](https://github.com/flowercomputers/flop). This file is for whoever changes it next, a person or an agent.
 
 It starts as the smallest whole example: a page that shows a sum and adds to it, in front of an API where bog keeps that sum. Replace that with what this bog is for, keeping how it is built.
 
@@ -61,17 +61,19 @@ Public means the router lets every request through: any method, from anyone. As 
 
 ## Changing the schema
 
-What is stored outlives the code that stored it, and bog has no migrations yet. Checked against the bog pinned in `Cargo.lock`:
+What is stored outlives the code that stored it, and bog has no migrations yet. Checked against the bogkit pinned in `Cargo.lock`:
 
 | change | what happens |
 |---|---|
-| add, change or remove a view | fine: bog rebuilds it from the sources at the next start |
+| add or remove a view, or change the steps it is built from | fine: bog rebuilds it from the sources at the next start |
+| change only what a closure in a view computes | the view keeps its old answers for the rows already stored, until `main.rs` passes a new number to `.version(...)` before `.build()`: then it is rebuilt |
 | add a source | fine: it starts empty |
 | change wire types, handlers or routes | fine: nothing stored knows them |
-| add, remove, reorder or retype a field of a stored row | the rows already stored no longer read as they were written: a row is stored as its fields in order, without names. With a field added, every read of them fails |
-| rename a stored row's type, or rename or remove a source that holds rows | the bog does not start |
+| rename a stored row's type or its fields | fine: a row is stored as its fields in order, without names |
+| add, remove, reorder or retype a field of a stored row | the bog does not start: the rows already stored are not what the new type reads |
+| rename or remove a source that holds rows | the bog does not start, because `main.rs` opens with `keep_unregistered()`. Without that call the rows are deleted |
 
-A build of the last two kinds fails its deploy (`flop bog deploy` exits 7), and the bog is down until the build before it runs again: deploy the old code, or pick its image from `flop bog builds` and `flop bog rollout --image <image>`. `/healthz` reads a row of every source (`check` in `schema.rs`) so that such a build fails instead of serving errors: add each new source there.
+A build of the last two kinds fails its deploy (`flop bog deploy` exits 7), and the bog is down until the build before it runs again: what is stored is untouched, so deploy the old code, or pick its image from `flop bog builds` and `flop bog rollout --image <image>`. `/healthz` reads a row of every source (`check` in `schema.rs`) so that such a build fails instead of serving errors: add each new source there.
 
 To change a row's shape, add a new source with a new row type beside the old one, and keep the old one declared. To start the data over: `flop bog undeploy`, then `flop bog destroy`.
 
@@ -91,6 +93,6 @@ To change a row's shape, add a new source with a new row type beside the old one
 ## More
 
 - The Flower documentation, for agents: https://docs.flowercomputer.com/llms.txt indexes every page as Markdown, and `flop docs` lists the rest.
-- bog's own documentation: `cargo doc -p bog --open`. Its source is under `~/.cargo/git/checkouts/` once this has built.
-- A newer bog: `cargo update -p bog`, then `cargo test`.
+- bogkit's own documentation: `cargo doc -p bogkit --open`. Its source is under `~/.cargo/git/checkouts/` once this has built.
+- A newer bogkit: `cargo update -p bogkit`, then `cargo test`. The tests keep their data in memory, so they do not show whether the new version reads what is already stored, and it may not: bogkit changes its format on disk between versions and does not convert it. In particular, a bog started on the older `bog` crate cannot be moved to `bogkit` with its data: the new build does not start on it.
 - `/openapi.json` describes the API from the handlers' types: a route added with `api_route` in `api.rs` is in it.
