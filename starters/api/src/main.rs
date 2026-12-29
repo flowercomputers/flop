@@ -13,7 +13,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use bog::schema::Db;
+use bogkit::Db;
 use schema::App;
 
 /// The database, shared by every handler.
@@ -24,7 +24,7 @@ pub type Bog = Arc<Db<App>>;
 /// this.
 pub async fn bog<T: Send + 'static>(
     db: &Bog,
-    f: impl FnOnce(&Db<App>) -> bog::Result<T> + Send + 'static,
+    f: impl FnOnce(&Db<App>) -> bogkit::Result<T> + Send + 'static,
 ) -> Result<T, Problem> {
     let db = db.clone();
     tokio::task::spawn_blocking(move || f(&db))
@@ -36,11 +36,13 @@ pub async fn bog<T: Send + 'static>(
 /// An error as the API answers it: a status, and `{"error": "..."}`.
 pub struct Problem(pub StatusCode, pub String);
 
-impl From<bog::Error> for Problem {
-    fn from(e: bog::Error) -> Self {
+impl From<bogkit::Error> for Problem {
+    fn from(e: bogkit::Error) -> Self {
         match &e {
             // a rule of the schema refused the write: the caller's mistake
-            bog::Error::Rejected(why) => Problem(StatusCode::UNPROCESSABLE_ENTITY, why.to_string()),
+            bogkit::Error::Rejected(why) => {
+                Problem(StatusCode::UNPROCESSABLE_ENTITY, why.to_string())
+            }
             _ => Problem(StatusCode::SERVICE_UNAVAILABLE, e.to_string()),
         }
     }
@@ -82,7 +84,10 @@ async fn main() -> std::io::Result<()> {
         Err(_) => "127.0.0.1:7877".into(),
     };
     let dir = std::env::var("BOG_DATA_DIR").unwrap_or_else(|_| "./data".into());
-    let db: Bog = Arc::new(App::open(&dir).build().map_err(std::io::Error::other)?);
+    // keep_unregistered: a source renamed or removed while it holds rows stops
+    // the bog from starting, where bogkit would otherwise delete the rows
+    let db = App::open(&dir).keep_unregistered().build();
+    let db: Bog = Arc::new(db.map_err(std::io::Error::other)?);
 
     let mut doc = OpenApi {
         info: Info {

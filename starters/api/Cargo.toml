@@ -4,8 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-# bog comes from its repository. Cargo.lock pins the commit: `cargo update -p bog` moves it.
-bog = { git = "https://github.com/flowercomputers/bog" }
+# bogkit comes from its repository. Cargo.lock pins the commit: `cargo update -p bogkit` moves it,
+# but read AGENTS.md ("More") first if this bog holds data.
+bogkit = { git = "https://github.com/flowercomputers/bogkit" }
 aide = { version = "0.15", features = ["axum", "axum-json", "axum-query", "axum-tokio"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 schemars = "0.9"
@@ -16,6 +17,9 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
 [profile.release]
 strip = true
 
-# bog compiled as one unit: a little faster to run, for a few seconds of build
-[profile.release.package.bog]
+# bogkit compiled as one unit: a little faster to run, for a few seconds of build
+[profile.release.package.bogkit]
+codegen-units = 1
+
+[profile.release.package.bogkit-core]
 codegen-units = 1
